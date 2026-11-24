@@ -2,8 +2,6 @@ package org.globsframework.http;
 
 import org.globsframework.core.metamodel.GlobType;
 
-import java.util.concurrent.Executor;
-
 public interface MutableHttpDataOperation extends HttpOperation {
     MutableHttpDataOperation withBody(GlobType globType);
 
@@ -20,4 +18,6 @@ public interface MutableHttpDataOperation extends HttpOperation {
     void withSensitiveData(boolean hasSensitiveData);
 
     void addHeader(String name, String value);
+
+    void withMaxBodySize(long maxBodySize);
 }

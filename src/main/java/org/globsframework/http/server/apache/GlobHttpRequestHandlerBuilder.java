@@ -32,6 +32,7 @@ public class GlobHttpRequestHandlerBuilder {
     private final String serverInfo;
     private final HttpReceiver httpReceiver;
     private final UrlMatcher urlMatcher;
+    private final long serverMaxBodySize;
     private HttpHandler onPost;
     private HttpHandler onPut;
     private HttpHandler onPatch;
@@ -106,6 +107,11 @@ public class GlobHttpRequestHandlerBuilder {
     }
 
     public GlobHttpRequestHandlerBuilder(String serverInfo, HttpReceiver httpReceiver) {
+        this(serverInfo, httpReceiver, Long.MAX_VALUE);
+    }
+
+    public GlobHttpRequestHandlerBuilder(String serverInfo, HttpReceiver httpReceiver, long serverMaxBodySize) {
+        this.serverMaxBodySize = serverMaxBodySize;
         this.serverInfo = serverInfo;
         this.httpReceiver = httpReceiver;
         this.urlMatcher = DefaultUrlMatcher.create(httpReceiver.getUrlType(), httpReceiver.getUrl());
@@ -164,8 +170,11 @@ public class GlobHttpRequestHandlerBuilder {
             throw new IllegalStateException("No route for " + String.join("/", path));
         }
         Glob paramType = httpHandler.teatParam(paramStr);
+        long ownLimit = httpHandler.operation.getMaxBodySize();
+        long maxBodySize = ownLimit == HttpOperation.SERVER_DEFAULT ? serverMaxBodySize : ownLimit;
         return (request, entityDetails, responseChannel, context) ->
-                new DefaultGlobHttpRequestHandler(httpHandler.operation, urlGlob, paramType, request, entityDetails, responseChannel, context);
+                new DefaultGlobHttpRequestHandler(httpHandler.operation, urlGlob, paramType, request, entityDetails,
+                        responseChannel, context, maxBodySize);
     }
 
     private static class ResponseGlobHttpRequestHandler implements GlobHttpRequestHandler {

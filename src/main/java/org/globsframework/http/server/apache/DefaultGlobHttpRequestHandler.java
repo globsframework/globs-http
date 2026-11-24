@@ -54,9 +54,20 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
     private MultiByteArrayInputStream multiByteArrayInputStream;
     private long responseSize;
     private ByteBuffer currentResponseBuffer;
+    private final long maxBodySize;
+    // I/O reactor thread only, like multiByteArrayInputStream.
+    private long receivedBodySize;
+    private boolean bodyRejected;
 
     public DefaultGlobHttpRequestHandler(HttpOperation operation, Glob urlGlob, Glob paramType, HttpRequest request,
                                          EntityDetails requestEntityDetails, ResponseChannel responseChannel, HttpContext context) {
+        this(operation, urlGlob, paramType, request, requestEntityDetails, responseChannel, context, Long.MAX_VALUE);
+    }
+
+    public DefaultGlobHttpRequestHandler(HttpOperation operation, Glob urlGlob, Glob paramType, HttpRequest request,
+                                         EntityDetails requestEntityDetails, ResponseChannel responseChannel, HttpContext context,
+                                         long maxBodySize) {
+        this.maxBodySize = maxBodySize;
         this.operation = operation;
         this.urlGlob = urlGlob;
         this.paramType = paramType;
@@ -111,7 +122,9 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
     }
 
     public void streamEnd(List<? extends Header> trailers) {
-        if (multiByteArrayInputStream != null) {
+        if (bodyRejected) {
+            // answered 413 already
+        } else if (multiByteArrayInputStream != null) {
             operation.getExecutor().execute(() -> {
                 if (operation.getBodyType() != null) {
                     Glob glob = GSonUtils.decode(new InputStreamReader(multiByteArrayInputStream), operation.getBodyType());
@@ -126,6 +139,9 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
     }
 
     public void consumeRequest(ByteBuffer src) {
+        if (isOverBodyLimit(src)) {
+            return;
+        }
         if (multiByteArrayInputStream != null) {
             multiByteArrayInputStream.addBuffer(src);
         } else if (src.limit() - src.position() == requestEntityDetails.getContentLength()) {
@@ -136,10 +152,13 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
                     CharBuffer decode = UTF_8.decode(src);
                     glob = GSonUtils.decode(new Reader() {
                         public int read(char[] chars, int offset, int length) throws IOException {
-                            int maxLen = Math.min(length, decode.remaining());
-                            if (maxLen > 0) {
-                                decode.get(chars, offset, maxLen);
+                            // -1 at the end, as the Reader contract says: answering 0 there made Gson ask again
+                            // forever on a truncated document, spinning the I/O reactor thread.
+                            if (!decode.hasRemaining()) {
+                                return length == 0 ? 0 : -1;
                             }
+                            int maxLen = Math.min(length, decode.remaining());
+                            decode.get(chars, offset, maxLen);
                             return maxLen;
                         }
 
@@ -164,6 +183,28 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
             multiByteArrayInputStream = new MultiByteArrayInputStream();
             multiByteArrayInputStream.addBuffer(src);
         }
+    }
+
+    /**
+     * The 413 goes out on the first byte past the limit — straight away when the Content-Length announces it — and
+     * the buffered part is dropped. What is left of the body is still read, and thrown away: closing the connection
+     * instead would make a client that sends its whole body before reading the response (most blocking clients) see
+     * a reset rather than the 413, and draining keeps the connection reusable.
+     */
+    private boolean isOverBodyLimit(ByteBuffer src) {
+        if (bodyRejected) {
+            src.position(src.limit());
+            return true;
+        }
+        receivedBodySize += src.remaining();
+        if (receivedBodySize <= maxBodySize && requestEntityDetails.getContentLength() <= maxBodySize) {
+            return false;
+        }
+        bodyRejected = true;
+        multiByteArrayInputStream = null;
+        src.position(src.limit());
+        sendStatusWithReason(413, "Request body larger than " + maxBodySize + " bytes");
+        return true;
     }
 
     private void callHandler(HttpInputData inputData) {
@@ -438,13 +479,24 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
     public void releaseResources() {
     }
 
+    /**
+     * httpcore stops reading a request body once its initial HTTP/1.1 window (64 KB) is used up, and asks here for
+     * more; left empty, a larger body was never read to the end. The body is buffered whole before the handler
+     * runs, so there is nothing to pace: grant everything, as httpcore's own {@code BasicAsyncEntityConsumer} does.
+     */
     @Override
-    public void updateCapacityToReceiveData(CapacityChannel capacityChannel) {
-
+    public void updateCapacityToReceiveData(CapacityChannel capacityChannel) throws IOException {
+        capacityChannel.update(Integer.MAX_VALUE);
     }
 
     @Override
     public void failed(Exception cause) {
+        // An I/O failure here is the client going away (connection reset, broken pipe): routine under load,
+        // e.g. a load generator closing its pipelined connections at the end of a run. Not a server error.
+        if (cause instanceof IOException) {
+            LOGGER.debug("Connection lost while handling request", cause);
+            return;
+        }
         LOGGER.error("Fail to handle request", cause);
     }
 

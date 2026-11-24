@@ -28,6 +28,7 @@ public class DefaultHttpOperation implements MutableHttpDataOperation {
     private GlobType headerType;
     private Glob emptyHeader;
     private Executor executor = Runnable::run;
+    private long maxBodySize = SERVER_DEFAULT;
 
     public DefaultHttpOperation(HttpOp verb, GlobType bodyType, GlobType queryType, HttpTreatmentWithHeader httpTreatment) {
         this.verb = verb;
@@ -89,6 +90,14 @@ public class DefaultHttpOperation implements MutableHttpDataOperation {
 
     public GlobType getHeaderType() {
         return headerType;
+    }
+
+    public long getMaxBodySize() {
+        return maxBodySize;
+    }
+
+    public void withMaxBodySize(long maxBodySize) {
+        this.maxBodySize = maxBodySize;
     }
 
     public Executor getExecutor() {

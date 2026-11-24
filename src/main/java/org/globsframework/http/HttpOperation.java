@@ -35,4 +35,12 @@ public interface HttpOperation {
     }
 
     Executor getExecutor();
+
+    /** Largest request body accepted, in bytes; a larger one is answered 413. {@link #SERVER_DEFAULT} defers to
+     * {@link HttpServerRegister#setMaxBodySize}. */
+    default long getMaxBodySize() {
+        return SERVER_DEFAULT;
+    }
+
+    long SERVER_DEFAULT = -1;
 }

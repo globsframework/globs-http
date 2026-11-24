@@ -22,7 +22,7 @@ public interface GlobHttpRequestHandler {
 
     void releaseResources();
 
-    void updateCapacityToReceiveData(CapacityChannel capacityChannel);
+    void updateCapacityToReceiveData(CapacityChannel capacityChannel) throws IOException;
 
     void failed(Exception cause);
 }

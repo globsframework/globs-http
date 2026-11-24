@@ -21,9 +21,29 @@ public class HttpServerRegister {
     public final Map<String, Verb> verbMap = new LinkedHashMap<>();
     public final String serverInfo;
     public InterceptBuilder interceptBuilder = InterceptBuilder.NULL;
+    public static final long DEFAULT_MAX_BODY_SIZE = 10L * 1024 * 1024;
+    private long maxBodySize = DEFAULT_MAX_BODY_SIZE;
 
     public HttpServerRegister(String serverInfo) {
         this.serverInfo = serverInfo;
+    }
+
+    /**
+     * Largest request body, in bytes, any route accepts unless it sets its own with
+     * {@link OperationInfo#withMaxBodySize}. A body is buffered whole in memory before its handler runs, so this is
+     * what bounds the memory a single request can take. {@link #DEFAULT_MAX_BODY_SIZE} (10 MB) by default;
+     * {@code Long.MAX_VALUE} lifts the limit.
+     */
+    public HttpServerRegister setMaxBodySize(long maxBodySize) {
+        if (maxBodySize < 0) {
+            throw new IllegalArgumentException(serverInfo + ": maxBodySize must be >= 0, got " + maxBodySize);
+        }
+        this.maxBodySize = maxBodySize;
+        return this;
+    }
+
+    public long getMaxBodySize() {
+        return maxBodySize;
     }
 
     public void addRequestDecorator(InterceptBuilder interceptBuilder) {
@@ -83,6 +103,9 @@ public class HttpServerRegister {
         OperationInfo comment(String comment);
 
         OperationInfo withExecutor(Executor executor);
+
+        /** Largest request body this route accepts, in bytes, overriding {@link HttpServerRegister#setMaxBodySize}. */
+        OperationInfo withMaxBodySize(long maxBodySize);
 
         void addHeader(String name, String value);
     }
@@ -273,6 +296,14 @@ public class HttpServerRegister {
 
             public OperationInfo withExecutor(Executor executor) {
                 operation.withExecutor(executor);
+                return this;
+            }
+
+            public OperationInfo withMaxBodySize(long maxBodySize) {
+                if (maxBodySize < 0) {
+                    throw new IllegalArgumentException(serverInfo + ": maxBodySize must be >= 0, got " + maxBodySize);
+                }
+                operation.withMaxBodySize(maxBodySize);
                 return this;
             }
 

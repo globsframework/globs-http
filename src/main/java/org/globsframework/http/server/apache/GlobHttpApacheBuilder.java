@@ -45,7 +45,8 @@ public class GlobHttpApacheBuilder {
         RequestDispatcher requestDispatcher = new RequestDispatcher(httpServerRegister.serverInfo);
         for (Map.Entry<String, HttpServerRegister.Verb> stringVerbEntry : httpServerRegister.verbMap.entrySet()) {
             HttpServerRegister.Verb verb = stringVerbEntry.getValue();
-            GlobHttpRequestHandlerBuilder globHttpRequestHandler = new GlobHttpRequestHandlerBuilder(httpServerRegister.serverInfo, verb.complete());
+            GlobHttpRequestHandlerBuilder globHttpRequestHandler = new GlobHttpRequestHandlerBuilder(httpServerRegister.serverInfo, verb.complete(),
+                    httpServerRegister.getMaxBodySize());
             Collection<String> path = globHttpRequestHandler.createRegExp();
             requestDispatcher.register(path, globHttpRequestHandler);
 

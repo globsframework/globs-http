@@ -180,12 +180,11 @@ public class StreamsTest {
     }
 
     /**
-     * The end marker is consumed by the read that answers -1, so a second read finds an empty queue and waits for a
-     * buffer nobody will send. The InputStream contract is to keep answering -1. The class has no caller in
+     * The end marker is consumed by the read that answers -1, so a second read used to find an empty queue and wait
+     * for a buffer nobody would send. The InputStream contract is to keep answering -1. The class has no caller in
      * src/main today; the reader is bounded here so the suite cannot hang on it.
      */
     @Test
-    @org.junit.Ignore("bug: a read past the end blocks forever instead of answering -1")
     public void readingPastTheEndKeepsAnsweringMinusOne() throws Exception {
         BufferedsInputStream in = new BufferedsInputStream();
         in.newBuffer(ByteBuffer.wrap(new byte[]{1}), true);

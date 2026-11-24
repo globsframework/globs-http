@@ -11,6 +11,8 @@ public class BufferedsInputStream extends InputStream {
     private byte[] currentBuffer = null;
     private int currentIndex = 0; // Current position within the current buffer
     private boolean closed = false;
+    // the end marker is consumed once: without this, a read after the -1 waited for a buffer nobody sends
+    private boolean ended = false;
 
     public int read() {
         while (true) {
@@ -28,10 +30,14 @@ public class BufferedsInputStream extends InputStream {
 
     private synchronized boolean readFromNextBuffer() {
         while (!closed) {
+            if (ended) {
+                return false;
+            }
             if (!dataQueue.isEmpty()) {
                 currentBuffer = dataQueue.poll();
                 currentIndex = 0; // Reset index for the new buffer
-                return currentBuffer != LAST_EMPTY_BUFFER;
+                ended = currentBuffer == LAST_EMPTY_BUFFER;
+                return !ended;
             }
             try {
                 wait();

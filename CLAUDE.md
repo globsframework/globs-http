@@ -23,7 +23,7 @@ compile this; the code uses switch pattern matching and sealed interfaces). Offl
 `~/.m2` is warm:
 
 ```bash
-mvn -o test                                            # full suite, 100 tests, 9 @Ignore'd (the "bug: …" ones state behaviour the code lacks)
+mvn -o test                                            # full suite, 101 tests, 2 @Ignore'd (testGlobFile, testCompressed)
 mvn -o test -Dtest=GlobHttpRequestHandlerTest#testThrowable
 mvn -o test-compile
 mvn -s settings.xml -B package                         # what CI runs (needs GH_MAVEN_REGISTRY_* env vars)

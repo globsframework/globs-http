@@ -3,6 +3,8 @@ package org.globsframework.http.server.apache;
 import org.apache.hc.client5.http.async.methods.SimpleHttpResponse;
 import org.apache.hc.client5.http.classic.methods.*;
 import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpHeaders;
+import org.apache.hc.core5.http.message.BasicHeader;
 import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.NameValuePair;
 import org.apache.hc.core5.http.nio.CapacityChannel;
@@ -76,7 +78,8 @@ public class GlobHttpRequestHandlerBuilder {
                 }
                 return instantiate;
             }
-            return null;
+            // no query string at all: the declared defaults apply all the same
+            return paramType.instantiateWithDefaults();
         }
     }
 
@@ -147,10 +150,21 @@ public class GlobHttpRequestHandlerBuilder {
         return matcher;
     }
 
+    private String allowedMethods() {
+        StringJoiner allowed = new StringJoiner(", ");
+        if (onGet != null) allowed.add(HttpGet.METHOD_NAME);
+        if (onPost != null) allowed.add(HttpPost.METHOD_NAME);
+        if (onPut != null) allowed.add(HttpPut.METHOD_NAME);
+        if (onPatch != null) allowed.add(HttpPatch.METHOD_NAME);
+        if (onDelete != null) allowed.add(HttpDelete.METHOD_NAME);
+        allowed.add(HttpOptions.METHOD_NAME);
+        return allowed.toString();
+    }
+
     public GlobHttpRequestHandlerFactory create(String[] path, String method, String paramStr, boolean hasBody) {
         if (method.equals(HttpHead.METHOD_NAME)) {
             return (request, entityDetails, responseChannel, context) ->
-                    new ResponseGlobHttpRequestHandler(responseChannel, context, 403);
+                    new StatusOnlyRequestHandler(responseChannel, context, 403);
         }
         Glob urlGlob = urlMatcher.parse(path);
         HttpHandler httpHandler = switch (method) {
@@ -160,14 +174,17 @@ public class GlobHttpRequestHandlerBuilder {
             case HttpPatch.METHOD_NAME -> onPatch;
             case HttpDelete.METHOD_NAME -> onDelete;
             case HttpOptions.METHOD_NAME -> onOption;
-            default -> throw new IllegalStateException("Unexpected value: " + method);
+            default -> null;
         };
         if (httpHandler == null) {
             if (method.equals(HttpOptions.METHOD_NAME)) {
                 return (request, entityDetails, responseChannel, context) ->
-                        new ResponseGlobHttpRequestHandler(responseChannel, context, 200);
+                        new StatusOnlyRequestHandler(responseChannel, context, 200);
             }
-            throw new IllegalStateException("No route for " + String.join("/", path));
+            // used to throw, out of the reactor: the connection closed without any response
+            Header allow = new BasicHeader(HttpHeaders.ALLOW, allowedMethods());
+            return (request, entityDetails, responseChannel, context) ->
+                    new StatusOnlyRequestHandler(responseChannel, context, 405, allow);
         }
         Glob paramType = httpHandler.teatParam(paramStr);
         long ownLimit = httpHandler.operation.getMaxBodySize();
@@ -175,60 +192,5 @@ public class GlobHttpRequestHandlerBuilder {
         return (request, entityDetails, responseChannel, context) ->
                 new DefaultGlobHttpRequestHandler(httpHandler.operation, urlGlob, paramType, request, entityDetails,
                         responseChannel, context, maxBodySize);
-    }
-
-    private static class ResponseGlobHttpRequestHandler implements GlobHttpRequestHandler {
-        private final ResponseChannel responseChannel;
-        private final HttpContext context;
-        private final int code;
-
-        public ResponseGlobHttpRequestHandler(ResponseChannel responseChannel, HttpContext context, int code) {
-            this.responseChannel = responseChannel;
-            this.context = context;
-            this.code = code;
-        }
-
-        @Override
-        public void callHandler() {
-            try {
-                responseChannel.sendResponse(SimpleHttpResponse.create(code), null, context);
-            } catch (HttpException | IOException e) {
-                throw new RuntimeException(e);
-            }
-        }
-
-        @Override
-        public void streamEnd(List<? extends Header> trailers) {
-
-        }
-
-        @Override
-        public void consumeRequest(ByteBuffer src) {
-
-        }
-
-        @Override
-        public void produceResponse(DataStreamChannel channel) throws IOException {
-        }
-
-        @Override
-        public int availableInResponse() {
-            return 0;
-        }
-
-        @Override
-        public void releaseResources() {
-
-        }
-
-        @Override
-        public void updateCapacityToReceiveData(CapacityChannel capacityChannel) {
-
-        }
-
-        @Override
-        public void failed(Exception cause) {
-
-        }
     }
 }

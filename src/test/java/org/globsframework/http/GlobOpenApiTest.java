@@ -15,7 +15,6 @@ import org.globsframework.http.openapi.model.GlobOpenApi;
 import org.globsframework.json.GSonUtils;
 import org.junit.Assert;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 
 import java.math.BigDecimal;
@@ -186,11 +185,10 @@ public class GlobOpenApiTest {
 
     /**
      * The server reads a query parameter under {@code FieldName.getName(field)} (see
-     * {@code GlobHttpRequestHandlerBuilder.DefaultParamProcessor}), the document names it {@code field.getName()}:
-     * a client generated from {@code /api} sends {@code pageSize}, which the server ignores.
+     * {@code GlobHttpRequestHandlerBuilder.DefaultParamProcessor}); the document used to name it
+     * {@code field.getName()}, so a client generated from {@code /api} sent {@code pageSize}, which the server ignores.
      */
     @Test
-    @Ignore("bug: the document names a query parameter after the field, the server reads it under its FieldName")
     public void aQueryParameterIsDocumentedUnderTheNameTheServerReads() {
         register.register("/page", null).get(Paging.TYPE, (body, url, query) -> null);
         JsonArray parameters = operation(doc(), "/page", "get").getAsJsonArray("parameters");

@@ -89,7 +89,9 @@ selects the encoding:
 `Verb`-level `addHeader` is not written).
 
 Errors: throw (or fail the future with) `HttpException` for a code + reason, `HttpExceptionWithContent` for a
-code + JSON content; anything else is logged and answered 500.
+code + JSON content; anything else is logged and answered 500. A request body that does not decode into
+the declared body type is answered 400 before the handler runs; one larger than the body limit (10 MB unless
+`HttpServerRegister.setMaxBodySize` or `OperationInfo.withMaxBodySize` says otherwise) is answered 413.
 
 ## OpenAPI
 

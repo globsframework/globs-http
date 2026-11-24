@@ -4,7 +4,6 @@ import org.apache.hc.core5.http.EntityDetails;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpException;
 import org.apache.hc.core5.http.HttpRequest;
-import org.apache.hc.core5.http.message.BasicHttpResponse;
 import org.apache.hc.core5.http.nio.AsyncServerExchangeHandler;
 import org.apache.hc.core5.http.nio.CapacityChannel;
 import org.apache.hc.core5.http.nio.DataStreamChannel;
@@ -47,8 +46,9 @@ public class HttpRequestHttpAsyncServerExchangeTree implements AsyncServerExchan
         }
         globHttpRequestHandlerFactory = requestDispatcher.createHandler(split, request.getMethod(), paramStr, entityDetails != null);
         if (globHttpRequestHandlerFactory == null) {
-            responseChannel.sendResponse(new BasicHttpResponse(403), null, context);
-            return;
+            // a handler and not a bare sendResponse: with a body, consume/updateCapacity are called next and used
+            // to hit a null handler
+            globHttpRequestHandlerFactory = (req, details, channel, ctx) -> new StatusOnlyRequestHandler(channel, ctx, 403);
         }
         globHttpRequestHandler = globHttpRequestHandlerFactory.create(request, entityDetails, responseChannel, context);
         if (entityDetails == null || entityDetails.getContentLength() == 0) {
@@ -57,6 +57,11 @@ public class HttpRequestHttpAsyncServerExchangeTree implements AsyncServerExchan
     }
 
     public void failed(Exception cause) {
+        // also called when the exchange fails before handleRequest: no handler yet
+        if (globHttpRequestHandler == null) {
+            LOGGER.debug("Exchange failed before dispatch", cause);
+            return;
+        }
         globHttpRequestHandler.failed(cause);
     }
 
@@ -81,6 +86,8 @@ public class HttpRequestHttpAsyncServerExchangeTree implements AsyncServerExchan
     }
 
     public void releaseResources() {
-        globHttpRequestHandler.releaseResources();
+        if (globHttpRequestHandler != null) {
+            globHttpRequestHandler.releaseResources();
+        }
     }
 }

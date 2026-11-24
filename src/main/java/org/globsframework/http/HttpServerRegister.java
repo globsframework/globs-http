@@ -83,8 +83,11 @@ public class HttpServerRegister {
     public interface InterceptBuilder {
         InterceptBuilder NULL = httpTreatment -> httpTreatment;
 
+        /** Adapts the handler, then wraps it like any other: this used to only adapt it, so a lambda interceptor
+         * (which only implements the 4-argument form) was silently skipped for 3-argument handlers. */
         default HttpTreatmentWithHeader create(HttpTreatment httpTreatment) {
-            return (body, url, queryParameters, headerType) -> httpTreatment.consume(body, url, queryParameters);
+            return create((HttpTreatmentWithHeader) (body, url, queryParameters, headerType) ->
+                    httpTreatment.consume(body, url, queryParameters));
         }
 
         HttpTreatmentWithHeader create(HttpTreatmentWithHeader httpTreatment);

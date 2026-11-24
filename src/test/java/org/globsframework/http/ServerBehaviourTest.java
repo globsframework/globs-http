@@ -36,7 +36,6 @@ import org.globsframework.json.GSonUtils;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
@@ -53,9 +52,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * Behaviour of a running server that the other test classes leave out: what the dispatcher does with a request it
  * has no handler for, bodies larger than one reactor buffer in both directions, the executor and interceptor
- * hooks, and how query parameters and headers are typed.
- * <p>
- * The tests marked {@code @Ignore("bug: …")} state the behaviour the code should have and does not.
+ * hooks, and how query parameters and headers are typed. The javadoc of a test that pins down a former bug says
+ * what the code used to do.
  */
 public class ServerBehaviourTest {
     private AsyncServerBootstrap bootstrap;
@@ -150,20 +148,33 @@ public class ServerBehaviourTest {
     }
 
     /**
-     * {@code GlobHttpRequestHandlerBuilder.create} throws an {@code IllegalStateException} ("No route for …")
-     * out of {@code handleRequest}; httpcore drops the connection without a status line, and the client, seeing
-     * a {@code NoHttpResponseException}, silently retries the request. The answer should be a 405.
+     * {@code GlobHttpRequestHandlerBuilder.create} used to throw an {@code IllegalStateException} ("No route for …")
+     * out of {@code handleRequest}; httpcore dropped the connection without a status line, and the client, seeing
+     * a {@code NoHttpResponseException}, silently retried the request.
      */
     @Test
-    @Ignore("bug: a verb the route does not declare closes the connection without any response, instead of a 405")
-    public void aMethodTheRouteDoesNotDeclareIsAnError() throws IOException {
+    public void aMethodTheRouteDoesNotDeclareIsA405() throws IOException {
         httpServerRegister.register("/r", null).get(null, (body, url, query) -> ok("r"));
         start();
 
         Resp resp = call(new HttpDelete(url("/r")), 5);
         Assert.assertEquals(405, resp.code());
+        Assert.assertEquals("GET, OPTIONS", resp.header("Allow"));
+        // with a body too, which nothing reads
+        Assert.assertEquals(405, call(postJson("/r", "{\"value\":\"" + "z".repeat(200_000) + "\"}"), 5).code());
         // and the server is still there
         Assert.assertEquals("r", call(new HttpGet(url("/r"))).value());
+    }
+
+    /** The 403 used to be sent with no handler behind it, so the body that followed hit a null handler. */
+    @Test
+    public void anUnknownPathIsRefusedEvenWithABody() throws IOException {
+        httpServerRegister.register("/known", null).get(null, (body, url, query) -> ok("known"));
+        start();
+
+        Assert.assertEquals(403, call(postJson("/unknown", "{\"value\":\"v\"}"), 5).code());
+        Assert.assertEquals(403, call(postJson("/unknown", "{\"value\":\"" + "z".repeat(200_000) + "\"}"), 5).code());
+        Assert.assertEquals("known", call(new HttpGet(url("/known"))).value());
     }
 
     @Test
@@ -354,13 +365,13 @@ public class ServerBehaviourTest {
      * thread, which a handful of such requests was enough to do to every reactor thread.
      */
     @Test
-    public void aMalformedJsonBodyIsAServerError() throws IOException {
+    public void aMalformedJsonBodyIsABadRequest() throws IOException {
         httpServerRegister.register("/echo", null)
                 .post(Value.TYPE, null, (body, url, query) -> ok(body.get(Value.value)));
         start();
 
-        Assert.assertEquals(500, call(postJson("/echo", "{\"value\": "), 5).code());
-        Assert.assertEquals(500, call(postJson("/echo", "{"), 5).code());
+        Assert.assertEquals(400, call(postJson("/echo", "{\"value\": "), 5).code());
+        Assert.assertEquals(400, call(postJson("/echo", "{"), 5).code());
     }
 
     @Test
@@ -371,19 +382,18 @@ public class ServerBehaviourTest {
 
         // more than there are reactor threads (one per core by default)
         for (int i = 0; i < Runtime.getRuntime().availableProcessors() + 2; i++) {
-            Assert.assertEquals(500, call(postJson("/echo", "{\"value\": \"unterminated"), 5).code());
+            Assert.assertEquals(400, call(postJson("/echo", "{\"value\": \"unterminated"), 5).code());
         }
         Assert.assertEquals("still served", call(postJson("/echo", "{\"value\":\"still served\"}"), 5).value());
     }
 
     /**
-     * A body in several buffers is decoded in {@code streamEnd}, inside the executor's {@code Runnable}, with no
-     * try/catch around {@code GSonUtils.decode}: the exception leaves the handler instead of becoming a 500, and
-     * httpcore drops the connection.
+     * A body in several buffers is decoded in {@code streamEnd}, inside the executor's {@code Runnable}; there used
+     * to be no try/catch around {@code GSonUtils.decode}, so the exception left the handler instead of becoming an
+     * answer, and httpcore dropped the connection.
      */
     @Test
-    @Ignore("bug: a malformed body that arrives in several buffers closes the connection instead of answering 500")
-    public void aMalformedChunkedJsonBodyIsAServerError() throws IOException {
+    public void aMalformedChunkedJsonBodyIsABadRequest() throws IOException {
         httpServerRegister.register("/echo", null)
                 .post(Value.TYPE, null, (body, url, query) -> ok(body.get(Value.value)));
         start();
@@ -391,7 +401,7 @@ public class ServerBehaviourTest {
         HttpPost post = new HttpPost(url("/echo"));
         post.setEntity(new InputStreamEntity(new ByteArrayInputStream("{\"value\": ".getBytes(StandardCharsets.UTF_8)),
                 -1, ContentType.APPLICATION_JSON));
-        Assert.assertEquals(500, call(post, 5).code());
+        Assert.assertEquals(400, call(post, 5).code());
     }
 
     @Test
@@ -480,10 +490,9 @@ public class ServerBehaviourTest {
 
     /**
      * Every other response goes through {@code sendHttpResponse}, which writes the headers declared with
-     * {@code addHeader}; {@code responseCustomHttpContent} calls {@code responseChannel.sendResponse} directly.
+     * {@code addHeader}; {@code responseCustomHttpContent} used to call {@code responseChannel.sendResponse} directly.
      */
     @Test
-    @Ignore("bug: an HttpGlobResponse is sent without the headers declared through addHeader")
     public void aGlobResponseCarriesTheDeclaredHeaders() throws IOException {
         httpServerRegister.register("/created", null)
                 .get(null, (body, url, query) -> CompletableFuture.completedFuture(ArrayResponse.TYPE.instantiate()
@@ -580,11 +589,10 @@ public class ServerBehaviourTest {
     /**
      * {@code InterceptBuilder} is a functional interface whose abstract method takes the 4-argument treatment;
      * the 3-argument one goes through its {@code default create(HttpTreatment)}, which adapts the treatment and
-     * returns it without ever calling the interceptor. So a lambda interceptor never sees the handlers written
-     * with the 3-argument form — the one the README shows.
+     * used to return it without ever calling the interceptor. So a lambda interceptor never saw the handlers
+     * written with the 3-argument form — the one the README shows.
      */
     @Test
-    @Ignore("bug: a lambda interceptor is skipped for 3-argument handlers")
     public void anInterceptorAlsoWrapsThreeArgumentHandlers() throws IOException {
         httpServerRegister.addRequestDecorator(requireToken());
         httpServerRegister.register("/three", null)
@@ -692,12 +700,11 @@ public class ServerBehaviourTest {
     }
 
     /**
-     * {@code DefaultParamProcessor.treat} answers {@code instantiateWithDefaults()} for a non-empty query string,
-     * but null for an absent one, which {@code DefaultHttpOperation} replaces with a plain {@code instantiate()}:
-     * the default of {@code count} depends on whether some unrelated parameter was sent.
+     * {@code DefaultParamProcessor.treat} answered {@code instantiateWithDefaults()} for a non-empty query string,
+     * but null for an absent one, which {@code DefaultHttpOperation} replaced with a plain {@code instantiate()}:
+     * the default of {@code count} depended on whether some unrelated parameter was sent.
      */
     @Test
-    @Ignore("bug: declared defaults are not applied when the request has no query string at all")
     public void declaredDefaultsApplyWithoutAnyQueryString() throws IOException {
         Ref<Glob> seen = new Ref<>();
         httpServerRegister.register("/q", null)

@@ -1,5 +1,6 @@
 package org.globsframework.http.openapi.model;
 
+import org.globsframework.core.metamodel.annotations.FieldName;
 import org.globsframework.core.metamodel.GlobType;
 import org.globsframework.core.metamodel.GlobTypeBuilderFactory;
 import org.globsframework.core.metamodel.annotations.Comment;
@@ -162,7 +163,7 @@ public class GlobOpenApi {
                 OpenApiFieldVisitor openApiFieldVisitor = field.safeAccept(new OpenApiFieldVisitor(schemas));
                 parameters.add(OpenApiParameter.TYPE.instantiate()
                         .set(OpenApiParameter.in, "query")
-                        .set(OpenApiParameter.name, field.getName())
+                        .set(OpenApiParameter.name, FieldName.getName(field)) // what the server parses the query string by
                         .set(OpenApiParameter.required, true)
                         .set(OpenApiParameter.schema, openApiFieldVisitor.schema));
             }

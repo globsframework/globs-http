@@ -127,7 +127,14 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
         } else if (multiByteArrayInputStream != null) {
             operation.getExecutor().execute(() -> {
                 if (operation.getBodyType() != null) {
-                    Glob glob = GSonUtils.decode(new InputStreamReader(multiByteArrayInputStream), operation.getBodyType());
+                    Glob glob;
+                    try {
+                        glob = GSonUtils.decode(new InputStreamReader(multiByteArrayInputStream, UTF_8), operation.getBodyType());
+                    } catch (Exception e) {
+                        // escaping here, the exception closed the connection without any response
+                        sendMalformedBody(e);
+                        return;
+                    }
                     callHandler(HttpInputData.fromGlob(glob));
                 } else {
                     callHandler(HttpInputData.fromStream(multiByteArrayInputStream, requestEntityDetails.getContentLength()));
@@ -166,7 +173,7 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
                         }
                     }, operation.getBodyType());
                 } catch (Exception e) {
-                    send500(e);
+                    sendMalformedBody(e);
                     return;
                 }
                 inputData = HttpInputData.fromGlob(glob);
@@ -319,6 +326,12 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
         }
     }
 
+    /** A body that does not decode is the client's mistake: 400, logged without a stack at error level. */
+    private void sendMalformedBody(Exception ex) {
+        LOGGER.debug("Malformed request body", ex);
+        sendStatusWithReason(400, "Malformed request body");
+    }
+
     private void send500(Throwable ex) {
         LOGGER.error("Fail to handle request", ex);
         sendHttpResponse(new BasicHttpResponse(500), null);
@@ -412,16 +425,17 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
                         ref.bytes = null;
                     }
                 } : null;
-                responseChannel.sendResponse(
-                        new BasicHttpResponse(statusCode),
+                // through sendHttpResponse, which adds the headers declared on the route
+                sendHttpResponse(new BasicHttpResponse(statusCode),
                         ref.bytes == null ? null :
-                                new BasicEntityDetails(ref.bytes.length,
-                                        ContentType.APPLICATION_JSON), context);
+                                new BasicEntityDetails(ref.bytes.length, ContentType.APPLICATION_JSON));
+            } else {
+                // used to send nothing at all, leaving the client to its timeout
+                send500(new IllegalStateException(globType.getName() + " is an HttpGlobResponse without an Integer "
+                        + "StatusCode field and a Glob or GlobArray HttpBodyData field"));
             }
-        } catch (HttpException e) {
-            LOGGER.error("Fail to send response (http error)", e);
-        } catch (IOException e) {
-            LOGGER.error("Fail to send response (io error)", e);
+        } catch (RuntimeException e) {
+            send500(e);
         }
     }
 

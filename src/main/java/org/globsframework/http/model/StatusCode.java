@@ -7,6 +7,9 @@ import org.globsframework.core.model.Glob;
 import org.globsframework.core.model.Key;
 import org.globsframework.core.model.KeyBuilder;
 
+/**
+ * Marks the {@code IntegerField} holding the status of an {@link HttpGlobResponse} type.
+ */
 public class StatusCode {
     public static final GlobType TYPE;
 

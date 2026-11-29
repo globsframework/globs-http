@@ -22,6 +22,12 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.Future;
 
+/**
+ * Starts an Apache HttpCore 5 server answering the routes of an {@link HttpServerRegister}.
+ * <pre>{@code
+ * Server started = new GlobHttpApacheBuilder(register).startAndWaitForStartup(AsyncServerBootstrap.bootstrap(), 0);
+ * }</pre>
+ */
 public class GlobHttpApacheBuilder {
     private static final Logger LOGGER = LoggerFactory.getLogger(GlobHttpApacheBuilder.class);
     private final HttpServerRegister httpServerRegister;
@@ -89,6 +95,13 @@ public class GlobHttpApacheBuilder {
         return server;
     }
 
+    /**
+     * Starts the server and waits until it listens.
+     *
+     * @param wantedPort the port, or 0 for a free one
+     * @return the bound port ({@link Server#getPort()}) and the server ({@link Server#getServer()}), to stop with
+     *         {@code initiateShutdown()} then {@code awaitShutdown(...)}
+     */
     public Server startAndWaitForStartup(AsyncServerBootstrap bootstrap, int wantedPort) {
         final HttpAsyncServer server = createAsync(bootstrap);
         return initHttpServer(wantedPort, server, false);

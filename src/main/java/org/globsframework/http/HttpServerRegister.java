@@ -17,6 +17,28 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
+/**
+ * Declares the routes of an HTTP API; {@link org.globsframework.http.server.apache.GlobHttpApacheBuilder}
+ * then serves them.
+ * <pre>{@code
+ * HttpServerRegister register = new HttpServerRegister("BookServer/1.0");
+ * register.register("/books/{id}", BookPath.TYPE)
+ *         .get(null, (body, path, query) -> CompletableFuture.completedFuture(findBook(path.get(BookPath.ID))))
+ *         .declareReturnType(Book.TYPE);
+ * register.register("/books", null)
+ *         .post(Book.TYPE, null, (body, path, query) -> CompletableFuture.completedFuture(save(body)));
+ *
+ * Server started = new GlobHttpApacheBuilder(register).startAndWaitForStartup(AsyncServerBootstrap.bootstrap(), 0);
+ * int port = started.getPort();
+ * ...
+ * started.getServer().initiateShutdown();
+ * }</pre>
+ * What a handler returns decides the response: a Glob is written as JSON with 200, {@code null} gives 204,
+ * a type annotated {@link org.globsframework.http.model.HttpGlobResponse} carries its own status and body
+ * (a Glob or a Glob array), a {@link GlobHttpContent} carries raw bytes and per-request headers. Throw
+ * {@link HttpException} or {@link HttpExceptionWithContent} for an error status. An unknown path is answered
+ * 403, a method the path does not declare 405.
+ */
 public class HttpServerRegister {
     public final Map<String, Verb> verbMap = new LinkedHashMap<>();
     public final String serverInfo;
@@ -54,6 +76,15 @@ public class HttpServerRegister {
         }
     }
 
+    /**
+     * Declares a route; the methods it answers are added on the returned {@link Verb}.
+     *
+     * @param url            the path, with {@code {name}} segments for path parameters
+     * @param pathParameters a type with one field per {@code {name}}, or null when there is none. A last
+     *                       {@code {name}} bound to a {@code StringArrayField} takes all the remaining segments.
+     * @return the route; registering the same URL again returns the same {@code Verb}, which is how one path
+     *         answers several methods
+     */
     public Verb register(String url, GlobType pathParameters) {
         Verb current = verbMap.get(url);
         if (current == null) {
@@ -66,6 +97,10 @@ public class HttpServerRegister {
         return current;
     }
 
+    /**
+     * Serves the OpenAPI document at {@code GET /api} ({@code ?scope=<tag>} keeps the routes with that tag).
+     * Call {@link GlobOpenApi#initOpenApiDoc(int)} once the server is started.
+     */
     public void registerOpenApi(GlobOpenApi openApiDoc) {
         register("/api", null)
                 .get(GetOpenApiParamType.TYPE, new HttpTreatment() {
@@ -93,23 +128,45 @@ public class HttpServerRegister {
         HttpTreatmentWithHeader create(HttpTreatmentWithHeader httpTreatment);
     }
 
+    /**
+     * Options of one route and method, returned by {@code get}, {@code post}, ... on a {@link Verb}.
+     */
     public interface OperationInfo {
 
         OperationInfo withSensitiveData(boolean hasSensitiveData);
 
+        /**
+         * Declares the type of the response body, for the OpenAPI document (it becomes
+         * {@code components.schemas.<type name>}). Does not change what is sent.
+         */
         OperationInfo declareReturnType(GlobType globType);
 
+        /**
+         * Parses the request headers into a Glob of this type. With a 3-argument handler the lambda does not
+         * receive it: use the overloads taking a header type and an {@link HttpTreatmentWithHeader} instead.
+         */
         OperationInfo withHeaderType(GlobType headerType);
 
+        /**
+         * Tags of the route in the OpenAPI document; {@code GET /api?scope=<tag>} keeps only the routes with that tag.
+         */
         OperationInfo declareTags(String[] tags);
 
         OperationInfo comment(String comment);
 
+        /**
+         * Runs the handler on this executor. By default it runs on the I/O reactor thread, which must not block:
+         * pass an executor (a virtual-thread one, say) as soon as the handler does I/O or waits.
+         */
         OperationInfo withExecutor(Executor executor);
 
         /** Largest request body this route accepts, in bytes, overriding {@link HttpServerRegister#setMaxBodySize}. */
         OperationInfo withMaxBodySize(long maxBodySize);
 
+        /**
+         * Adds a fixed header to every response of this route, error responses included. Returns nothing, so call
+         * it last. A header known only per request goes through {@link GlobHttpContent#headers}.
+         */
         void addHeader(String name, String value);
     }
 
@@ -163,6 +220,17 @@ public class HttpServerRegister {
     }
 
 
+    /**
+     * The methods answered on one path, from {@link HttpServerRegister#register(String, GlobType)}.
+     * <p>
+     * {@code get}/{@code delete} take {@code (queryType, handler)}, {@code post}/{@code put}/{@code patch} take
+     * {@code (bodyType, queryType, handler)}; pass null for a type that is not needed. Each has an overload with
+     * a header type, whose handler also receives the header Glob. Query parameters are matched by field name,
+     * arrays comma-separated; without a query string the handler gets an empty Glob. Path and query parameters
+     * can only be {@code String}, {@code Integer}, {@code Long}, {@code Boolean}, {@code Date}, {@code DateTime},
+     * {@code StringArray}, {@code LongArray}, {@code Glob} or {@code GlobArray} fields: any other kind fails when
+     * the server starts.
+     */
     public class Verb {
         public final String url;
         public final GlobType pathParameters;
@@ -176,12 +244,21 @@ public class HttpServerRegister {
             this.pathParameters = pathParameters;
         }
 
+        /**
+         * Answers GET.
+         *
+         * @param queryParameters the type of the query parameters, or null
+         */
         public OperationInfo get(GlobType queryParameters, HttpTreatment httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.get, null, queryParameters, interceptBuilder.create(httpTreatment));
             operations.add(operation);
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers GET, giving the handler the request headers as a Glob of {@code headerType}: one field per header,
+         * named like it and matched ignoring case ({@code "X-Api-Key"}).
+         */
         public OperationInfo get(GlobType queryParameters, GlobType headerType, HttpTreatmentWithHeader httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.get, null, queryParameters, interceptBuilder.create(httpTreatment));
             operation.withHeader(headerType);
@@ -196,6 +273,10 @@ public class HttpServerRegister {
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers POST. The JSON body is decoded into a Glob of {@code bodyParam} (null when the request has no
+         * body); a body that is not valid JSON is answered 400 before the handler runs.
+         */
         public OperationInfo post(GlobType bodyParam, GlobType queryParameters, HttpTreatment httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.post, bodyParam, queryParameters, interceptBuilder.create(httpTreatment));
             operations.add(operation);
@@ -255,6 +336,10 @@ public class HttpServerRegister {
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Records a header for the whole path, but it is <b>not written</b> on the responses: call
+         * {@link OperationInfo#addHeader(String, String)} on what {@code get}, {@code post}, ... return instead.
+         */
         public void addHeader(String name, String value) {
             headers.put(name, value);
         }

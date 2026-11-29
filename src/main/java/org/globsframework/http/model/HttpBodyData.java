@@ -7,6 +7,10 @@ import org.globsframework.core.model.Glob;
 import org.globsframework.core.model.Key;
 import org.globsframework.core.model.KeyBuilder;
 
+/**
+ * Marks the field holding the JSON body of an {@link HttpGlobResponse} type: a {@code GlobField}, or a
+ * {@code GlobArrayField} for a JSON array.
+ */
 public class HttpBodyData {
     public static final GlobType TYPE;
 

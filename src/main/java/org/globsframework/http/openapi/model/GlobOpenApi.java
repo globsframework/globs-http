@@ -15,6 +15,17 @@ import org.slf4j.LoggerFactory;
 
 import java.util.*;
 
+/**
+ * Builds the OpenAPI 3.0.1 document of an {@link org.globsframework.http.HttpServerRegister}'s routes.
+ * <pre>{@code
+ * GlobOpenApi openApi = new GlobOpenApi(register);
+ * register.registerOpenApi(openApi);                 // GET /api
+ * Server started = new GlobHttpApacheBuilder(register).startAndWaitForStartup(AsyncServerBootstrap.bootstrap(), 0);
+ * openApi.initOpenApiDoc(started.getPort());
+ * }</pre>
+ * Response schemas come from {@code declareReturnType}; each GlobType is one entry of
+ * {@code components.schemas}, named after the type.
+ */
 public class GlobOpenApi {
     private static final String DOUBLE_STR = "double";
     private static final String INTEGER_STR = "integer";
@@ -65,6 +76,9 @@ public class GlobOpenApi {
         return Arrays.asList(currentScopes).contains(targetScope);
     }
 
+    /**
+     * Builds the document; call it after the server has started, so that {@code servers[].url} has the bound port.
+     */
     public void initOpenApiDoc(int port) {
         Map<GlobType, Glob> schemas = new LinkedHashMap<>();
         List<Glob> paths = new ArrayList<>();

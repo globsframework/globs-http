@@ -71,6 +71,9 @@ public class GlobHttpUtils {
         return route + (format.isEmpty() ? "" : ("?" + format));
     }
 
+    /**
+     * Builds an httpclient5 POST with a query string from {@code parameters} and a JSON body from {@code body}.
+     */
     public static HttpPost createPost(String route, Glob parameters, Glob body) {
         String format = formatURL(parameters);
         HttpPost httpPost = new HttpPost(createURL(route, format));
@@ -79,6 +82,10 @@ public class GlobHttpUtils {
         return httpPost;
     }
 
+    /**
+     * Builds an httpclient5 GET whose query string comes from a Glob of query parameters, encoded as the server
+     * decodes them.
+     */
     public static HttpGet createGet(String route, Glob parameters) {
         String format = formatURL(parameters);
         return new HttpGet(createURL(route, format));

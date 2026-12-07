@@ -7,7 +7,8 @@ import org.globsframework.core.metamodel.fields.StringField;
 import org.globsframework.core.model.Glob;
 
 /**
- * One response header, for the {@code headers} of a {@link org.globsframework.http.GlobHttpContent}.
+ * One response header, for the {@code headers} of a {@link org.globsframework.http.GlobHttpContent} or of
+ * {@link org.globsframework.http.HttpOutputData#asStream(java.io.InputStream, long, String, Glob...)}.
  * <p>
  * Headers declared through {@code HttpServerRegister.addHeader} are fixed at declaration time; this is
  * how a handler sets one whose value it only knows per request (a session id, an ETag, a Location).

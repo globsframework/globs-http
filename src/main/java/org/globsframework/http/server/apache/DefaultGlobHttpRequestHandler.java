@@ -245,7 +245,8 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
     private void responseStream(HttpOutputData.KnownSizeStreamHttpOutputData outputData) {
         HttpOutputData.SizedStream data = outputData.getStream();
         if (data.size() == 0L) {
-            send204();
+            // the headers still go out, as for an empty GlobHttpContent
+            sendHttpResponse(withHeaders(new BasicHttpResponse(204), outputData.getHeaders()), null);
             return;
         }
         stream = new DataToSendProvider() {
@@ -265,8 +266,18 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
             }
         };
         responseSize = data.size();
-        sendHttpResponse(new BasicHttpResponse(200), new BasicEntityDetails(responseSize,
-                ContentType.APPLICATION_JSON));
+        // used to be application/json whatever the stream held
+        String contentType = outputData.getContentType();
+        sendHttpResponse(withHeaders(new BasicHttpResponse(200), outputData.getHeaders()),
+                new BasicEntityDetails(responseSize,
+                        contentType == null ? ContentType.APPLICATION_JSON : ContentType.parse(contentType)));
+    }
+
+    private static BasicHttpResponse withHeaders(BasicHttpResponse response, Glob[] headers) {
+        for (Glob header : headers) {
+            response.addHeader(header.get(HttpHeader.name), header.get(HttpHeader.value));
+        }
+        return response;
     }
 
     private void responseGlob(HttpOutputData.GlobHttpOutputData outputData) {
@@ -391,9 +402,7 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
         } : null;
         BasicHttpResponse response =
                 new BasicHttpResponse(glob.get(GlobHttpContent.statusCode, ref.bytes.length == 0 ? 204 : 200));
-        for (Glob header : glob.getOrEmpty(GlobHttpContent.headers)) {
-            response.addHeader(header.get(HttpHeader.name), header.get(HttpHeader.value));
-        }
+        withHeaders(response, glob.getOrEmpty(GlobHttpContent.headers));
         sendHttpResponse(response,
                 ref.bytes.length == 0 ? null : new BasicEntityDetails(ref.bytes.length,
                         ContentType.create(

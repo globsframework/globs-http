@@ -28,6 +28,7 @@ import org.globsframework.core.metamodel.impl.DefaultGlobTypeBuilder;
 import org.globsframework.core.model.Glob;
 import org.globsframework.core.utils.Ref;
 import org.globsframework.http.model.HttpBodyData;
+import org.globsframework.http.model.HttpHeader;
 import org.globsframework.http.model.HttpGlobResponse;
 import org.globsframework.http.model.StatusCode;
 import org.globsframework.http.server.apache.GlobHttpApacheBuilder;
@@ -41,7 +42,9 @@ import org.junit.Test;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -453,6 +456,60 @@ public class ServerBehaviourTest {
             });
             Assert.assertArrayEquals(data, received);
         }
+    }
+
+    @Test
+    public void aStreamResponseCarriesItsContentType() throws IOException {
+        byte[] csv = "id;name\n1;a\n".getBytes(StandardCharsets.UTF_8);
+        httpServerRegister.register("/csv", null)
+                .getBin(null, null, (body, url, query, header) -> CompletableFuture.completedFuture(
+                        HttpOutputData.asStream(new ByteArrayInputStream(csv), csv.length, "text/csv; charset=UTF-8")));
+        httpServerRegister.register("/json", null)
+                .getBin(null, null, (body, url, query, header) -> CompletableFuture.completedFuture(
+                        HttpOutputData.asStream(new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)), 2)));
+        start();
+
+        Resp resp = call(new HttpGet(url("/csv")));
+        Assert.assertEquals(200, resp.code());
+        Assert.assertEquals("id;name\n1;a\n", resp.body());
+        Assert.assertEquals("text/csv; charset=UTF-8", resp.header("Content-Type"));
+
+        // without a content type: still application/json, as before
+        Assert.assertTrue(call(new HttpGet(url("/json"))).header("Content-Type").startsWith("application/json"));
+    }
+
+    @Test
+    public void aStreamResponseCarriesItsHeaders() throws IOException {
+        byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.US_ASCII);
+        httpServerRegister.register("/download", null)
+                .getBin(null, null, (body, url, query, header) -> CompletableFuture.completedFuture(
+                        HttpOutputData.asStream(new ByteArrayInputStream(pdf), pdf.length, "application/pdf",
+                                HttpHeader.create("Content-Disposition", "attachment; filename=\"report.pdf\""),
+                                HttpHeader.create("X-Tag", "a"),
+                                HttpHeader.create("X-Tag", "b"))));
+        httpServerRegister.register("/emptyDownload", null)
+                .getBin(null, null, (body, url, query, header) -> CompletableFuture.completedFuture(
+                        HttpOutputData.asStream(new ByteArrayInputStream(new byte[0]), 0, "application/pdf",
+                                HttpHeader.create("ETag", "\"e1\""))));
+        start();
+
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            client.execute(new HttpGet(url("/download")), response -> {
+                Assert.assertEquals(200, response.getCode());
+                Assert.assertArrayEquals(pdf, EntityUtils.toByteArray(response.getEntity()));
+                Assert.assertEquals("application/pdf", response.getFirstHeader("Content-Type").getValue());
+                Assert.assertEquals("attachment; filename=\"report.pdf\"",
+                        response.getFirstHeader("Content-Disposition").getValue());
+                Assert.assertEquals(List.of("a", "b"),
+                        Arrays.stream(response.getHeaders("X-Tag")).map(Header::getValue).toList());
+                return null;
+            });
+        }
+
+        // an empty stream is a 204, and its headers still go out
+        Resp empty = call(new HttpGet(url("/emptyDownload")));
+        Assert.assertEquals(204, empty.code());
+        Assert.assertEquals("\"e1\"", empty.header("ETag"));
     }
 
     @Test

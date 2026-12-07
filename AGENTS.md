@@ -93,7 +93,9 @@ hung forever. `KeepAliveReproTest` covers it.
 
 ### What a handler may return
 
-`HttpOutputData` is a sealed interface: `asGlob`, `asGlobArray`, `asStream(stream, size)`. On top of that,
+`HttpOutputData` is a sealed interface: `asGlob`, `asGlobArray`, `asStream(stream, size[, contentType, headers...])`
+— the stream goes out as the given `Content-Type` (`application/json` when none is given) with the given
+`HttpHeader` Globs, which are also sent on the 204 of an empty stream. On top of that,
 the returned `Glob`'s *type* selects the encoding in `DefaultGlobHttpRequestHandler`:
 
 - `null` future / `null` Glob / zero-size stream → **204**.

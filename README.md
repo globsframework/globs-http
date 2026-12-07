@@ -54,7 +54,14 @@ The handler runs on `Runnable::run` by default — that is **the I/O reactor thr
 virtual-thread executor, say) as soon as it blocks.
 
 `getBin` / `postBin` are the streaming variants: an `InputStream` in, an `HttpOutputData.asStream(stream,
-size)` out, with no Glob encoding in between.
+size, contentType, headers...)` out, with no Glob encoding in between. Without the content type
+(`asStream(stream, size)`) the response is sent as `application/json`. The headers are `HttpHeader` Globs —
+for a download:
+
+```java
+HttpOutputData.asStream(in, size, "application/pdf",
+        HttpHeader.create("Content-Disposition", "attachment; filename=\"report.pdf\""));
+```
 
 ### Parameters
 

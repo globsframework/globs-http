@@ -8,6 +8,7 @@ import org.apache.hc.core5.http.*;
 import org.apache.hc.core5.http.impl.bootstrap.AsyncServerBootstrap;
 import org.apache.hc.core5.http.impl.bootstrap.HttpAsyncServer;
 import org.apache.hc.core5.http.io.HttpClientResponseHandler;
+import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.http.io.entity.EntityUtils;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.reactor.IOReactorConfig;
@@ -37,6 +38,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingDeque;
@@ -430,29 +432,28 @@ public class GlobHttpRequestHandlerTest {
     }
 
     @Test
-    @Ignore
-    public void testGlobFile() throws IOException, InterruptedException, ParseException {
-        File sentFile = File.createTempFile("httpContent", ".json");
+    public void testStreamFile() throws IOException, InterruptedException, ParseException {
+        File sentFile = File.createTempFile("httpContent", ".txt");
         sentFile.deleteOnExit();
         Files.writeString(sentFile.toPath(), "file data sent");
-        String sentFileAbsolutePath = sentFile.getAbsolutePath();
+        byte[] sentData = Files.readAllBytes(sentFile.toPath());
 
-        File receivedFile = File.createTempFile("httpContent", ".json");
+        File receivedFile = File.createTempFile("httpContent", ".txt");
         receivedFile.deleteOnExit();
-        Files.writeString(receivedFile.toPath(), "file data received");
-        String receivedFileAbsolutePath = receivedFile.getAbsolutePath();
 
+        // the request body arrives as a raw stream (HttpInputData.asStream): the handler stores it in a file
         httpServerRegister.register("/send", null)
-                .post(GlobFile.TYPE, null, (body, url, queryParameters) ->
-                        CompletableFuture.completedFuture(null)
-                );
+                .postBin(null, null, (body, url, queryParameters, headerType) -> {
+                    Files.copy(body.asStream().stream(), receivedFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    return CompletableFuture.completedFuture(null);
+                });
+        // the answer streams the file back (HttpOutputData.asStream), with its content type
         httpServerRegister.register("/receive", null)
-                .get(null, (body, url, queryParameters) ->
-                        CompletableFuture.completedFuture(GlobFile.TYPE.instantiate()
-                                .set(GlobFile.mimeType, "text/plain")
-                                .set(GlobFile.file, receivedFileAbsolutePath)
-                                .set(GlobFile.removeWhenDelivered, true))
-                ).declareReturnType(GlobHttpContent.TYPE);
+                .getBin(null, null, (body, url, queryParameters, headerType) ->
+                        CompletableFuture.completedFuture(HttpOutputData.asStream(
+                                Files.newInputStream(receivedFile.toPath()), Files.size(receivedFile.toPath()),
+                                "text/plain; charset=UTF-8"))
+                );
 
         startServer();
 
@@ -460,18 +461,17 @@ public class GlobHttpRequestHandlerTest {
             HttpHost target = new HttpHost("http", "localhost", port);
 
             HttpPost httpPost = new HttpPost("/send");
-            httpPost.setEntity(new StringEntity(GSonUtils.encode(GlobFile.TYPE.instantiate()
-                    .set(GlobFile.mimeType, "text/plain")
-                    .set(GlobFile.file, sentFileAbsolutePath)
-                    .set(GlobFile.removeWhenDelivered, true), false), ContentType.APPLICATION_JSON));
+            httpPost.setEntity(new ByteArrayEntity(sentData, ContentType.TEXT_PLAIN));
             Resp httpResponse = execute(httpclient, target, httpPost);
             Assert.assertEquals(204, httpResponse.code());
+            Assert.assertArrayEquals(sentData, Files.readAllBytes(receivedFile.toPath()));
 
             HttpGet httpGet = new HttpGet("/receive");
             httpResponse = execute(httpclient, target, httpGet);
             Assert.assertEquals(200, httpResponse.code());
             Assert.assertEquals("text/plain; charset=UTF-8", httpResponse.contentType());
-            Assert.assertEquals("file data received", httpResponse.body());
+            Assert.assertEquals(sentData.length, httpResponse.contentLength());
+            Assert.assertEquals("file data sent", httpResponse.body());
         }
     }
 

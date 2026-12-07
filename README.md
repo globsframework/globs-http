@@ -137,8 +137,8 @@ mvn -o test -Dtest=GlobHttpRequestHandlerTest#testThrowable
 ```
 
 `GlobHttpRequestHandlerTest` starts a real server on port 0 and drives it with a real `CloseableHttpClient`.
-`AGENTS.md` documents the routing structure, the async lifecycle and the known gaps (`GlobFile.TYPE`,
-one-way OpenAPI decoding).
+`AGENTS.md` documents the routing structure, the async lifecycle and the known gaps (one-way OpenAPI
+decoding).
 
 ## License
 

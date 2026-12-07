@@ -23,7 +23,7 @@ compile this; the code uses switch pattern matching and sealed interfaces). Offl
 `~/.m2` is warm:
 
 ```bash
-mvn -o test                                            # full suite, 101 tests, 2 @Ignore'd (testGlobFile, testCompressed)
+mvn -o test                                            # full suite, 101 tests, 1 @Ignore'd (testCompressed)
 mvn -o test -Dtest=GlobHttpRequestHandlerTest#testThrowable
 mvn -o test-compile
 mvn -s settings.xml -B package                         # what CI runs (needs GH_MAVEN_REGISTRY_* env vars)
@@ -113,9 +113,10 @@ content-length is known before the response head is sent.
 Errors: throwing (or failing the future with) `HttpException` sends its code + reason,
 `HttpExceptionWithContent` sends its code + JSON content, anything else logs and sends 500.
 
-`GlobFile.TYPE` is declared but **not handled** by `DefaultGlobHttpRequestHandler` — the corresponding test
-is `@Ignore`d, and the only implementation is in the fully commented-out `OldGlobHttpRequestHandler` (the
-pre-httpcore5 handler, kept as a 640-line comment; it also holds the unfinished multipart support).
+File transfer goes through the Stream API of `HttpInputData`/`HttpOutputData` (the `GlobFile` type is
+deleted): `postBin`/`getBin` hand the handler an `HttpInputData` whose `asStream()` carries the raw
+request body, and the handler answers with `HttpOutputData.asStream(stream, size[, contentType,
+headers...])` (`testStreamFile` in `GlobHttpRequestHandlerTest` covers a file uploaded then downloaded).
 
 ### OpenAPI
 

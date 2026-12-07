@@ -6,7 +6,7 @@ import org.globsframework.core.metamodel.GlobTypeBuilderFactory;
 import org.globsframework.core.metamodel.fields.BooleanField;
 import org.globsframework.core.metamodel.fields.GlobArrayField;
 import org.globsframework.core.metamodel.fields.StringField;
-import org.globsframework.json.annottations.JsonAsObject;
+import org.globsframework.json.annotations.JsonAsObject;
 
 public class OpenApiRequestBody {
     public static final GlobType TYPE;

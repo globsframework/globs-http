@@ -8,8 +8,8 @@ import org.globsframework.core.metamodel.fields.GlobArrayField;
 import org.globsframework.core.metamodel.fields.GlobField;
 import org.globsframework.core.metamodel.fields.IntegerField;
 import org.globsframework.core.metamodel.fields.StringField;
-import org.globsframework.json.annottations.JsonAsObject;
-import org.globsframework.json.annottations.JsonValueAsField;
+import org.globsframework.json.annotations.JsonAsObject;
+import org.globsframework.json.annotations.JsonValueAsField;
 
 public class OpenApiSchemaProperty {
     public static final GlobType TYPE;

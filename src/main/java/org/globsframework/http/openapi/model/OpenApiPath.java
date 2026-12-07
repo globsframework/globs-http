@@ -5,7 +5,7 @@ import org.globsframework.core.metamodel.GlobTypeBuilder;
 import org.globsframework.core.metamodel.GlobTypeBuilderFactory;
 import org.globsframework.core.metamodel.fields.GlobField;
 import org.globsframework.core.metamodel.fields.StringField;
-import org.globsframework.json.annottations.JsonValueAsField;
+import org.globsframework.json.annotations.JsonValueAsField;
 
 public class OpenApiPath {
     public static final GlobType TYPE;
@@ -31,6 +31,5 @@ public class OpenApiPath {
         get = typeBuilder.declareGlobField("get", () -> OpenApiPathDsc.TYPE);
         delete = typeBuilder.declareGlobField("delete", () -> OpenApiPathDsc.TYPE);
         TYPE = typeBuilder.build();
-//        GlobTypeLoaderFactory.create(OpenApiPath.class).load();
     }
 }

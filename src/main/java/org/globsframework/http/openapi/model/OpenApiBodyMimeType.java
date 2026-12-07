@@ -5,7 +5,7 @@ import org.globsframework.core.metamodel.GlobTypeBuilder;
 import org.globsframework.core.metamodel.GlobTypeBuilderFactory;
 import org.globsframework.core.metamodel.fields.GlobField;
 import org.globsframework.core.metamodel.fields.StringField;
-import org.globsframework.json.annottations.JsonValueAsField;
+import org.globsframework.json.annotations.JsonValueAsField;
 
 public class OpenApiBodyMimeType {
     public static final GlobType TYPE;

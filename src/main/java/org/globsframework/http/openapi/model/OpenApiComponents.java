@@ -4,7 +4,7 @@ import org.globsframework.core.metamodel.GlobType;
 import org.globsframework.core.metamodel.GlobTypeBuilder;
 import org.globsframework.core.metamodel.GlobTypeBuilderFactory;
 import org.globsframework.core.metamodel.fields.GlobArrayField;
-import org.globsframework.json.annottations.JsonAsObject;
+import org.globsframework.json.annotations.JsonAsObject;
 
 public class OpenApiComponents {
     public static final GlobType TYPE;

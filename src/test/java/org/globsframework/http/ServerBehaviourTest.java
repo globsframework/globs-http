@@ -129,6 +129,24 @@ public class ServerBehaviourTest {
         Assert.assertEquals("wildcard readme|more", call(new HttpGet(url("/files/readme/more"))).value());
     }
 
+    /** createRoute used to put path values in the URL unencoded: a space gave an invalid request URI. */
+    @Test
+    public void pathValuesBuiltByCreateRouteRoundTrip() throws IOException {
+        httpServerRegister.register("/name/{name}", NameUrl.TYPE)
+                .get(null, (body, url, query) -> ok(url.get(NameUrl.name)));
+        httpServerRegister.register("/files/{path}", FilesUrl.TYPE)
+                .get(null, (body, url, query) -> ok(String.join("|", url.get(FilesUrl.path))));
+        start();
+
+        String value = "a b/c?d#e%f+g&é";
+        String route = GlobHttpUtils.createRoute("/name/{name}", NameUrl.TYPE.instantiate().set(NameUrl.name, value));
+        Assert.assertEquals(value, call(new HttpGet(url(route))).value());
+
+        String files = GlobHttpUtils.createRoute("/files/{path}",
+                FilesUrl.TYPE.instantiate().set(FilesUrl.path, new String[]{"my dir", "a/b.txt"}));
+        Assert.assertEquals("my dir|a/b.txt", call(new HttpGet(url(files))).value());
+    }
+
     @Test
     public void headIsRefused() throws IOException {
         httpServerRegister.register("/r", null).get(null, (body, url, query) -> ok("r"));
@@ -833,6 +851,17 @@ public class ServerBehaviourTest {
         static {
             GlobTypeBuilder builder = DefaultGlobTypeBuilder.init("ItemUrl");
             id = builder.declareLongField("id");
+            TYPE = builder.build();
+        }
+    }
+
+    public static class NameUrl {
+        public static final GlobType TYPE;
+        public static final StringField name;
+
+        static {
+            GlobTypeBuilder builder = DefaultGlobTypeBuilder.init("NameUrl");
+            name = builder.declareStringField("name");
             TYPE = builder.build();
         }
     }

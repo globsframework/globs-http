@@ -66,10 +66,13 @@ public class DefaultUrlMatcher {
             for (int i = 0, argByPositionLength = argByPosition.length; i < argByPositionLength; i++) {
                 GlobHttpUtils.FromStringConverter fromStringConverter = argByPosition[i];
                 if (fromStringConverter != null) {
-                    fromStringConverter.convert(instantiate, split[i]);
+                    fromStringConverter.convert(instantiate, GlobHttpUtils.decodePathSegment(split[i]));
                 }
             }
             String[] pending = Arrays.copyOfRange(split, argByPosition.length - 1, split.length);
+            for (int i = 0; i < pending.length; i++) {
+                pending[i] = GlobHttpUtils.decodePathSegment(pending[i]);
+            }
             instantiate.set(fields, pending);
             return instantiate;
         }
@@ -93,7 +96,7 @@ public class DefaultUrlMatcher {
             for (int i = 0, argByPositionLength = argByPosition.length; i < argByPositionLength; i++) {
                 GlobHttpUtils.FromStringConverter fromStringConverter = argByPosition[i];
                 if (fromStringConverter != null) {
-                    fromStringConverter.convert(instantiate, split[i]);
+                    fromStringConverter.convert(instantiate, GlobHttpUtils.decodePathSegment(split[i]));
                 }
             }
             return instantiate;

@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 
 import java.net.InetSocketAddress;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.Future;
 
@@ -33,13 +34,35 @@ public class GlobHttpApacheBuilder {
     private final HttpServerRegister httpServerRegister;
     private final RequestDispatcher dispatcher;
 
+    private final Map<String, Supplier<AsyncServerExchangeHandler>> rawHandlers = new HashMap<>();
+
     public GlobHttpApacheBuilder(HttpServerRegister httpServerRegister) {
         this.httpServerRegister = httpServerRegister;
         dispatcher = createDispatcher();
     }
 
+    /**
+     * Registers a raw (non-Glob) handler for an exact path, taking precedence over the
+     * {@link HttpServerRegister} routes.
+     */
+    public GlobHttpApacheBuilder registerRawHandler(String path, Supplier<AsyncServerExchangeHandler> handler) {
+        rawHandlers.put(path, handler);
+        return this;
+    }
+
     public HttpAsyncServer create(BootStratServer serverBootstrap) {
-        serverBootstrap.setRequestRouter((request, context) -> () -> createAsyncServerExchangeHandler(request, context));
+        serverBootstrap.setRequestRouter((request, context) -> {
+            String path = request.getPath();
+            int q = path.indexOf('?');
+            if (q != -1) {
+                path = path.substring(0, q);
+            }
+            Supplier<AsyncServerExchangeHandler> raw = rawHandlers.get(path);
+            if (raw != null) {
+                return raw;
+            }
+            return () -> createAsyncServerExchangeHandler(request, context);
+        });
         return serverBootstrap.create();
     }
 
@@ -72,12 +95,12 @@ public class GlobHttpApacheBuilder {
 
     public Server startAndWaitForStartup(H2ServerBootstrap bootstrap, int wantedPort) {
         final HttpAsyncServer server = createH2Async(bootstrap);
-        return initHttpServer(wantedPort, server, false);
+        return initHttpServer(new InetSocketAddress(wantedPort), server, false);
     }
 
     public Server startAndWaitForStartup(H2ServerBootstrap bootstrap, int wantedPort, boolean isHttps) {
         final HttpAsyncServer server = createH2Async(bootstrap);
-        return initHttpServer(wantedPort, server, isHttps);
+        return initHttpServer(new InetSocketAddress(wantedPort), server, isHttps);
     }
 
     public HttpAsyncServer createH2Async(H2ServerBootstrap bootstrap) {
@@ -103,13 +126,23 @@ public class GlobHttpApacheBuilder {
      *         {@code initiateShutdown()} then {@code awaitShutdown(...)}
      */
     public Server startAndWaitForStartup(AsyncServerBootstrap bootstrap, int wantedPort) {
-        final HttpAsyncServer server = createAsync(bootstrap);
-        return initHttpServer(wantedPort, server, false);
+        return startAndWaitForStartup(bootstrap, new InetSocketAddress(wantedPort), false);
     }
 
     public Server startAndWaitForStartup(AsyncServerBootstrap bootstrap, int wantedPort, boolean isHttps) {
+        return startAndWaitForStartup(bootstrap, new InetSocketAddress(wantedPort), isHttps);
+    }
+
+    /**
+     * Starts the server and waits until it listens on the given address (host + port, port 0 for a free one).
+     */
+    public Server startAndWaitForStartup(AsyncServerBootstrap bootstrap, InetSocketAddress listenAddress) {
+        return startAndWaitForStartup(bootstrap, listenAddress, false);
+    }
+
+    public Server startAndWaitForStartup(AsyncServerBootstrap bootstrap, InetSocketAddress listenAddress, boolean isHttps) {
         final HttpAsyncServer server = createAsync(bootstrap);
-        return initHttpServer(wantedPort, server, isHttps);
+        return initHttpServer(listenAddress, server, isHttps);
     }
 
     public HttpAsyncServer createAsync(AsyncServerBootstrap bootstrap) {
@@ -126,10 +159,10 @@ public class GlobHttpApacheBuilder {
         });
     }
 
-    private Server initHttpServer(int wantedPort, HttpAsyncServer server, boolean isHttps) {
+    private Server initHttpServer(InetSocketAddress listenAddress, HttpAsyncServer server, boolean isHttps) {
         try {
             server.start();
-            Future<ListenerEndpoint> listen = server.listen(new InetSocketAddress(wantedPort), isHttps ? URIScheme.HTTPS : URIScheme.HTTP);
+            Future<ListenerEndpoint> listen = server.listen(listenAddress, isHttps ? URIScheme.HTTPS : URIScheme.HTTP);
             ListenerEndpoint listenerEndpoint = listen.get();
             InetSocketAddress address = (InetSocketAddress) listenerEndpoint.getAddress();
             int port = address.getPort();

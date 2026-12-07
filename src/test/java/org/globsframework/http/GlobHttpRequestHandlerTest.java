@@ -28,7 +28,7 @@ import org.globsframework.http.openapi.model.OpenApiType;
 import org.globsframework.http.server.apache.GlobHttpApacheBuilder;
 import org.globsframework.http.server.apache.Server;
 import org.globsframework.json.GSonUtils;
-import org.globsframework.json.annottations.JsonHideValue;
+import org.globsframework.json.annotations.JsonHideValue;
 import org.junit.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

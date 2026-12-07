@@ -14,6 +14,7 @@ import org.globsframework.core.model.Glob;
 import org.globsframework.core.model.MutableGlob;
 import org.globsframework.json.GSonUtils;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.*;
@@ -21,6 +22,11 @@ import java.util.stream.Collectors;
 
 public class GlobHttpUtils {
 
+    /**
+     * Fills the {@code {name}} segments of {@code route} from the fields of {@code urlParam}. Each value is
+     * percent-encoded as a path segment (see {@link #encodePathSegment(String)}); a {@code String[]} value (the
+     * trailing wildcard of a route) becomes one encoded segment per element.
+     */
     public static String createRoute(String route, Glob urlParam) {
         String[] split = route.split("/");
         StringBuilder r = new StringBuilder();
@@ -34,7 +40,16 @@ public class GlobHttpUtils {
                     if (value == null) {
                         throw new RuntimeException("Invalide url " + route + " " + GSonUtils.encode(urlParam, true));
                     }
-                    r.append(value);
+                    if (value instanceof String[] segments) {
+                        for (int i = 0; i < segments.length; i++) {
+                            if (i > 0) {
+                                r.append("/");
+                            }
+                            r.append(encodePathSegment(segments[i]));
+                        }
+                    } else {
+                        r.append(encodePathSegment(value.toString()));
+                    }
                 } else {
                     r.append(s);
                 }
@@ -42,6 +57,61 @@ public class GlobHttpUtils {
             }
         }
         return r.deleteCharAt(r.length() - 1).toString();
+    }
+
+    private static final char[] HEX = "0123456789ABCDEF".toCharArray();
+
+    /**
+     * Percent-encodes {@code value} for use as one URL path segment: the RFC 3986 unreserved characters
+     * ({@code A-Z a-z 0-9 - . _ ~}) are kept, every other UTF-8 byte becomes {@code %XX} — so a space is
+     * {@code %20} (never {@code +}) and {@code /} is {@code %2F}.
+     */
+    public static String encodePathSegment(String value) {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        StringBuilder sb = new StringBuilder(bytes.length);
+        for (byte b : bytes) {
+            int c = b & 0xFF;
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                    || c == '-' || c == '.' || c == '_' || c == '~') {
+                sb.append((char) c);
+            } else {
+                sb.append('%').append(HEX[c >> 4]).append(HEX[c & 0xF]);
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Reverse of {@link #encodePathSegment(String)}: {@code %XX} sequences are decoded as UTF-8, {@code +} stays a
+     * plus. A {@code %} not followed by two hex digits is kept as is.
+     */
+    public static String decodePathSegment(String segment) {
+        if (segment.indexOf('%') < 0) {
+            return segment;
+        }
+        StringBuilder sb = new StringBuilder(segment.length());
+        ByteArrayOutputStream pending = new ByteArrayOutputStream();
+        int length = segment.length();
+        for (int i = 0; i < length; i++) {
+            char c = segment.charAt(i);
+            int hi, lo;
+            if (c == '%' && i + 2 < length
+                    &&(hi = Character.digit(segment.charAt(i + 1), 16)) >= 0
+                    && (lo = Character.digit(segment.charAt(i + 2), 16)) >= 0) {
+                pending.write((hi << 4) | lo);
+                i += 2;
+            } else {
+                if (pending.size() > 0) {
+                    sb.append(pending.toString(StandardCharsets.UTF_8));
+                    pending.reset();
+                }
+                sb.append(c);
+            }
+        }
+        if (pending.size() > 0) {
+            sb.append(pending.toString(StandardCharsets.UTF_8));
+        }
+        return sb.toString();
     }
 
     public static HttpPost createPost(String route, Glob parameters) {

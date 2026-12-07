@@ -159,6 +159,42 @@ public class GlobHttpUtilsTest {
         Assert.assertEquals("/aCode/33", r3);
     }
 
+    @Test
+    public void createRouteEncodesPathValues() {
+        String r = GlobHttpUtils.createRoute("/xxx/{code}/yy/{userId}",
+                Url.TYPE.instantiate().set(Url.code, "a b/c?d#e%f+g&é").set(Url.userId, 33));
+        Assert.assertEquals("/xxx/a%20b%2Fc%3Fd%23e%25f%2Bg%26%C3%A9/yy/33", r);
+        // a valid request URI
+        Assert.assertEquals(r, java.net.URI.create(r).getRawPath());
+    }
+
+    @Test
+    public void createRouteEncodesEachSegmentOfATrailingWildcard() {
+        String r = GlobHttpUtils.createRoute("/files/{multiString}",
+                TEST.TYPE.instantiate().set(TEST.multiString, new String[]{"my dir", "a/b.txt"}));
+        Assert.assertEquals("/files/my%20dir/a%2Fb.txt", r);
+    }
+
+    @Test
+    public void pathSegmentEncodingRoundTrips() {
+        for (String s : new String[]{"plain", "a b", "a+b", "100%", "é/ü?#&=", "%zz", "%", "a%2"}) {
+            Assert.assertEquals(s, GlobHttpUtils.decodePathSegment(GlobHttpUtils.encodePathSegment(s)));
+        }
+        Assert.assertEquals("a+b", GlobHttpUtils.decodePathSegment("a+b"));
+        // malformed escapes are kept as is
+        Assert.assertEquals("%zz", GlobHttpUtils.decodePathSegment("%zz"));
+        Assert.assertEquals("a%2", GlobHttpUtils.decodePathSegment("a%2"));
+    }
+
+    @Test
+    public void urlMatcherDecodesPathValues() {
+        String route = "/xxx/{code}/yy/{userId}";
+        String r = GlobHttpUtils.createRoute(route, Url.TYPE.instantiate().set(Url.code, "a b/é").set(Url.userId, 33));
+        Glob parsed = DefaultUrlMatcher.create(Url.TYPE, route).parse(r.substring(1).split("/"));
+        Assert.assertEquals("a b/é", parsed.get(Url.code));
+        Assert.assertEquals(33L, parsed.get(Url.userId).longValue());
+    }
+
     static public class Url {
         public static GlobType TYPE;
 

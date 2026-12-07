@@ -8,7 +8,7 @@ import org.globsframework.core.model.Glob;
 import org.globsframework.core.utils.Strings;
 import org.globsframework.http.openapi.model.GetOpenApiParamType;
 import org.globsframework.http.openapi.model.GlobOpenApi;
-import org.globsframework.json.annottations.IsJsonContent;
+import org.globsframework.json.annotations.IsJsonContent;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

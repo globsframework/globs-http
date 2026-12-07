@@ -51,6 +51,9 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
     // volatile: assigned by the worker thread (in the response* methods, before sendResponse)
     // and read by the I/O reactor thread under the monitor in produceResponse/availableInResponse.
     private volatile DataToSendProvider stream;
+    // the InputStream of a KnownSizeStreamHttpOutputData response, from responseStream until closed: the server
+    // owns it once the handler returned it, and closes it when the send ends or the exchange fails.
+    private volatile InputStream responseInputStream;
     // true while sendResponse runs; see produceResponse.
     private volatile boolean committingResponse;
     private MultiByteArrayInputStream multiByteArrayInputStream;
@@ -245,21 +248,30 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
     private void responseStream(HttpOutputData.KnownSizeStreamHttpOutputData outputData) {
         HttpOutputData.SizedStream data = outputData.getStream();
         if (data.size() == 0L) {
-            // the headers still go out, as for an empty GlobHttpContent
+            // never read, so closed right away; the headers still go out, as for an empty GlobHttpContent
+            closeResponseStream(data.stream());
             sendHttpResponse(withHeaders(new BasicHttpResponse(204), outputData.getHeaders()), null);
             return;
         }
+        responseInputStream = data.stream();
         stream = new DataToSendProvider() {
             byte[] buffer = new byte[8192]; // can be reused
 
             public ByteBuffer nextBufferToSend() {
+                InputStream in = responseInputStream;
+                if (in == null) {
+                    // closed by failed()/releaseResources() after an interruption
+                    return null;
+                }
                 int read;
                 try {
-                    read = data.stream().read(buffer);
+                    read = in.read(buffer);
                 } catch (IOException e) {
+                    closeResponseStream();
                     return null;
                 }
                 if (read < 0) {
+                    closeResponseStream();
                     return null;
                 }
                 return ByteBuffer.wrap(buffer, 0, read);
@@ -519,6 +531,25 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
 
     @Override
     public void releaseResources() {
+        // safety net: the exchange is retired (response fully sent, or failed) — close a response stream
+        // that is still open, e.g. when sendResponse itself threw before any byte was produced.
+        closeResponseStream();
+    }
+
+    /** Closes the current response stream at most once; safe from the worker and the I/O reactor threads. */
+    private synchronized void closeResponseStream() {
+        closeResponseStream(responseInputStream);
+        responseInputStream = null;
+    }
+
+    private static void closeResponseStream(InputStream in) {
+        if (in != null) {
+            try {
+                in.close();
+            } catch (IOException e) {
+                LOGGER.debug("Fail to close response stream", e);
+            }
+        }
     }
 
     /**
@@ -533,6 +564,9 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
 
     @Override
     public void failed(Exception cause) {
+        // the exchange is over (client gone, connection reset): a response stream still being sent is
+        // closed here, it will not be read to its end anymore.
+        closeResponseStream();
         // An I/O failure here is the client going away (connection reset, broken pipe): routine under load,
         // e.g. a load generator closing its pipelined connections at the end of a run. Not a server error.
         if (cause instanceof IOException) {

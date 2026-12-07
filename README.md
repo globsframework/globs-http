@@ -55,8 +55,9 @@ virtual-thread executor, say) as soon as it blocks.
 
 `getBin` / `postBin` are the streaming variants: an `InputStream` in, an `HttpOutputData.asStream(stream,
 size, contentType, headers...)` out, with no Glob encoding in between. Without the content type
-(`asStream(stream, size)`) the response is sent as `application/json`. The headers are `HttpHeader` Globs —
-for a download:
+(`asStream(stream, size)`) the response is sent as `application/json`. The server reads the stream to its end
+and **closes it** — also when the client disconnects before the end — so a file descriptor is released as soon
+as the download finishes. The headers are `HttpHeader` Globs — for a download:
 
 ```java
 HttpOutputData.asStream(in, size, "application/pdf",

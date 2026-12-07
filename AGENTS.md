@@ -117,6 +117,9 @@ File transfer goes through the Stream API of `HttpInputData`/`HttpOutputData` (t
 deleted): `postBin`/`getBin` hand the handler an `HttpInputData` whose `asStream()` carries the raw
 request body, and the handler answers with `HttpOutputData.asStream(stream, size[, contentType,
 headers...])` (`testStreamFile` in `GlobHttpRequestHandlerTest` covers a file uploaded then downloaded).
+The server owns the response stream and closes it when the send ends, on I/O error, and when the exchange
+fails (client gone) — `DefaultGlobHttpRequestHandler.closeResponseStream`; `ServerBehaviourTest` covers both
+cases.
 
 ### OpenAPI
 

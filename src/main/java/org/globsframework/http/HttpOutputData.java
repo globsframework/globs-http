@@ -19,6 +19,9 @@ public sealed interface HttpOutputData permits HttpOutputData.GlobArrayHttpOutpu
     /**
      * Sent as {@code application/json}: kept for the callers that stream JSON. For any other content (a file
      * download, CSV, an image…) use {@link #asStream(InputStream, long, String)}.
+     * <p>
+     * The server closes {@code data} once it has been read to its end, and also if the client disconnects
+     * before the end: the caller must not close it, and must not reuse it.
      */
     static HttpOutputData asStream(InputStream data, long size) {
         return new KnownSizeStreamHttpOutputData(data, size);
@@ -30,6 +33,9 @@ public sealed interface HttpOutputData permits HttpOutputData.GlobArrayHttpOutpu
      * @param headers     extra response headers, {@link org.globsframework.http.model.HttpHeader} Globs built with
      *                    {@code HttpHeader.create(name, value)} — e.g. a {@code Content-Disposition} for a download.
      *                    A name may repeat.
+     *                    <p>
+     *                    The server closes {@code data} once it has been read to its end, and also if the client
+     *                    disconnects before the end: the caller must not close it, and must not reuse it.
      */
     static HttpOutputData asStream(InputStream data, long size, String contentType, Glob... headers) {
         return new KnownSizeStreamHttpOutputData(data, size, contentType, headers);

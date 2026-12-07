@@ -41,6 +41,9 @@ import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -51,6 +54,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Behaviour of a running server that the other test classes leave out: what the dispatcher does with a request it
@@ -512,6 +516,99 @@ public class ServerBehaviourTest {
         Assert.assertEquals("\"e1\"", empty.header("ETag"));
     }
 
+    /**
+     * The server owns the stream of an {@code asStream} response: it must close it once it has read it to
+     * the end — for a file, the descriptor would otherwise stay open. A zero-size stream is never read, so
+     * it is closed right away (the answer is a 204).
+     */
+    @Test
+    public void aStreamResponseIsClosedOnceFullySent() throws Exception {
+        AtomicBoolean closed = new AtomicBoolean();
+        byte[] data = "streamed data".getBytes(StandardCharsets.UTF_8);
+        InputStream in = new ByteArrayInputStream(data) {
+            @Override
+            public void close() throws IOException {
+                closed.set(true);
+                super.close();
+            }
+        };
+        AtomicBoolean emptyClosed = new AtomicBoolean();
+        InputStream empty = new ByteArrayInputStream(new byte[0]) {
+            @Override
+            public void close() throws IOException {
+                emptyClosed.set(true);
+                super.close();
+            }
+        };
+        httpServerRegister.register("/file", null)
+                .getBin(null, null, (body, url, query, header) -> CompletableFuture.completedFuture(
+                        HttpOutputData.asStream(in, data.length, "text/plain")));
+        httpServerRegister.register("/empty", null)
+                .getBin(null, null, (body, url, query, header) -> CompletableFuture.completedFuture(
+                        HttpOutputData.asStream(empty, 0, "text/plain")));
+        start();
+
+        Resp resp = call(new HttpGet(url("/file")));
+        Assert.assertEquals(200, resp.code());
+        Assert.assertEquals("streamed data", resp.body());
+        // the client may have its Content-Length before the server's last read returned -1: wait for the close
+        waitFor(closed, "stream not closed after a full send");
+
+        Assert.assertEquals(204, call(new HttpGet(url("/empty"))).code());
+        Assert.assertTrue("zero-size stream not closed", emptyClosed.get());
+    }
+
+    /**
+     * A client that disconnects before the end of a stream response must not leave the stream open: the
+     * exchange fails and {@code failed()} closes the stream instead of waiting for a last read that will
+     * never come.
+     */
+    @Test
+    public void aStreamResponseIsClosedWhenTheClientDisconnects() throws Exception {
+        AtomicBoolean closed = new AtomicBoolean();
+        // endless: the server is still sending when the client goes away
+        InputStream endless = new InputStream() {
+            @Override
+            public int read() {
+                return 'x';
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) {
+                Arrays.fill(b, off, off + len, (byte) 'x');
+                return len;
+            }
+
+            @Override
+            public void close() {
+                closed.set(true);
+            }
+        };
+        httpServerRegister.register("/endless", null)
+                .getBin(null, null, (body, url, query, header) -> CompletableFuture.completedFuture(
+                        HttpOutputData.asStream(endless, 100_000_000L, "application/octet-stream")));
+        start();
+
+        try (Socket socket = new Socket("localhost", port)) {
+            socket.setSoTimeout(10_000);
+            OutputStream out = socket.getOutputStream();
+            out.write("GET /endless HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            // read some of the body, then drop the connection
+            InputStream socketIn = socket.getInputStream();
+            byte[] buf = new byte[8192];
+            int total = 0;
+            while (total < 128 * 1024) {
+                int read = socketIn.read(buf);
+                if (read < 0) {
+                    break;
+                }
+                total += read;
+            }
+        }
+        waitFor(closed, "stream not closed after the client disconnected");
+    }
+
     @Test
     public void aGlobArrayIsAJsonArray() throws IOException {
         httpServerRegister.register("/array", null)
@@ -836,6 +933,14 @@ public class ServerBehaviourTest {
 
     private static CompletableFuture<Glob> ok(String value) {
         return CompletableFuture.completedFuture(Value.TYPE.instantiate().set(Value.value, value));
+    }
+
+    private static void waitFor(AtomicBoolean flag, String message) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (!flag.get() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+        Assert.assertTrue(message, flag.get());
     }
 
     private void start() {

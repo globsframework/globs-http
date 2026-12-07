@@ -86,6 +86,10 @@ response, while the reactor thread pulls bytes back out via `produceResponse`/`a
 split is why `stream` is `volatile` and those two methods are `synchronized`; `availableInResponse` must
 stay non-destructive (it is only a hint) or it races with `produceResponse` over the shared buffer.
 Partially-written buffers are parked in `currentResponseBuffer` until the next output event.
+The body is **never written from inside `sendResponse`** (`committingResponse` makes that nested `produce`
+a no-op): writing and ending it from the worker thread raced with the reactor's `onOutput` and left the
+exchange un-retired, so the next bodiless response (204, `HttpException`) on the same keep-alive connection
+hung forever. `KeepAliveReproTest` covers it.
 
 ### What a handler may return
 

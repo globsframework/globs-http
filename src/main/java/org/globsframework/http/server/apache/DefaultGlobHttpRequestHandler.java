@@ -51,6 +51,8 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
     // volatile: assigned by the worker thread (in the response* methods, before sendResponse)
     // and read by the I/O reactor thread under the monitor in produceResponse/availableInResponse.
     private volatile DataToSendProvider stream;
+    // true while sendResponse runs; see produceResponse.
+    private volatile boolean committingResponse;
     private MultiByteArrayInputStream multiByteArrayInputStream;
     private long responseSize;
     private ByteBuffer currentResponseBuffer;
@@ -363,7 +365,12 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
             // pushing them into the response lived in the pre-httpcore5 handler. Every response goes
             // through here, so this is where they belong.
             operation.headers(statusCode::addHeader);
-            responseChannel.sendResponse(statusCode, responseEntityDetails, context);
+            committingResponse = true;
+            try {
+                responseChannel.sendResponse(statusCode, responseEntityDetails, context);
+            } finally {
+                committingResponse = false;
+            }
         } catch (HttpException e) {
             LOGGER.error("Fail to send response (http error)", e);
         } catch (IOException e) {
@@ -447,9 +454,21 @@ public class DefaultGlobHttpRequestHandler implements GlobHttpRequestHandler {
         ByteBuffer nextBufferToSend();
     }
 
-    // synchronized because produce() may be invoked both from the worker thread (synchronously,
-    // via sendResponse) and from the I/O reactor thread on output-ready events.
+    // synchronized because produce() is invoked both from the thread calling sendResponse (synchronously,
+    // inside httpcore's commitResponse) and from the I/O reactor thread on output-ready events.
     public synchronized void produceResponse(DataStreamChannel channel) throws IOException {
+        // Do not write the body from inside sendResponse: leave it to the reactor's output event. httpcore
+        // requests that event itself (commitResponse moves the response IDLE -> BODY and calls requestOutput).
+        // Writing here instead lets a body be written and its stream ended from a worker thread while the
+        // reactor runs onOutput: the reactor flushes the body and clears OP_WRITE while the message is still
+        // open, then the worker's endStream finds the buffer empty and requests no further output event, and
+        // commitResponse skips requestOutput because the response is already COMPLETE. The exchange is then
+        // never retired (ServerHttp1StreamDuplexer.outputEnd), so the next keep-alive request is parked
+        // behind it in the pipeline. A next response with a body wakes it up again; a bodiless one (204,
+        // HttpException) requests no output and never leaves.
+        if (committingResponse) {
+            return;
+        }
         // Finish writing a buffer that was only partially accepted by the channel last time.
         if (currentResponseBuffer != null && currentResponseBuffer.hasRemaining()) {
             channel.write(currentResponseBuffer);

@@ -38,6 +38,9 @@ import java.util.concurrent.Executor;
  * (a Glob or a Glob array), a {@link GlobHttpContent} carries raw bytes and per-request headers. Throw
  * {@link HttpException} or {@link HttpExceptionWithContent} for an error status. An unknown path is answered
  * 403, a method the path does not declare 405.
+ * <p>
+ * Executed examples (cookbook): <a href="https://raw.githubusercontent.com/globsframework/globs-http/main/doc/cookbook.md">globs-http/doc/cookbook.md</a>
+ * on GitHub — also bundled in this jar and in its {@code -sources.jar} under {@code META-INF/globs/cookbook.md}.
  */
 public class HttpServerRegister {
     public final Map<String, Verb> verbMap = new LinkedHashMap<>();

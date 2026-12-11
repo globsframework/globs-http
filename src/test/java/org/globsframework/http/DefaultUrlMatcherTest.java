@@ -59,8 +59,8 @@ public class DefaultUrlMatcherTest {
 
     @Test
     public void name4() {
-        UrlMatcher defaultUrlMatcher = DefaultUrlMatcher.create(URLParameterCustomerWorkflow.TYPE, "/the-oz/glinda/1.0.0/customer/{customerId}/workflow/{workflowId}");
-        Glob url = defaultUrlMatcher.parse("the-oz/glinda/1.0.0/customer/1111111/workflow/12343212345".split("/"));
+        UrlMatcher defaultUrlMatcher = DefaultUrlMatcher.create(URLParameterCustomerWorkflow.TYPE, "/org/suborg/1.0.0/customer/{customerId}/workflow/{workflowId}");
+        Glob url = defaultUrlMatcher.parse("org/suborg/1.0.0/customer/1111111/workflow/12343212345".split("/"));
         Assert.assertEquals("1111111", url.get(URLParameterCustomerWorkflow.customerId));
         Assert.assertEquals("12343212345", url.get(URLParameterCustomerWorkflow.workflowId));
     }

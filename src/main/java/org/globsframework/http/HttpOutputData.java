@@ -18,7 +18,7 @@ public sealed interface HttpOutputData permits HttpOutputData.GlobArrayHttpOutpu
 
     /**
      * Sent as {@code application/json}: kept for the callers that stream JSON. For any other content (a file
-     * download, CSV, an image…) use {@link #asStream(InputStream, long, String)}.
+     * download, CSV, an image…) use {@link #asStream(InputStream, long)}.
      * <p>
      * The server closes {@code data} once it has been read to its end, and also if the client disconnects
      * before the end: the caller must not close it, and must not reuse it.

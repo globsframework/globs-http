@@ -3,7 +3,10 @@ package org.globsframework.http.server.apache;
 import org.apache.hc.core5.http.EntityDetails;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpException;
+import org.apache.hc.core5.http.HttpHeaders;
 import org.apache.hc.core5.http.HttpRequest;
+import org.apache.hc.core5.http.HttpResponse;
+import org.apache.hc.core5.http.nio.AsyncPushProducer;
 import org.apache.hc.core5.http.nio.AsyncServerExchangeHandler;
 import org.apache.hc.core5.http.nio.CapacityChannel;
 import org.apache.hc.core5.http.nio.DataStreamChannel;
@@ -50,7 +53,9 @@ public class HttpRequestHttpAsyncServerExchangeTree implements AsyncServerExchan
             // to hit a null handler
             globHttpRequestHandlerFactory = (req, details, channel, ctx) -> new StatusOnlyRequestHandler(channel, ctx, 403);
         }
-        globHttpRequestHandler = globHttpRequestHandlerFactory.create(request, entityDetails, responseChannel, context);
+        String serverInfo = requestDispatcher.getServerInfo();
+        ResponseChannel channel = serverInfo == null ? responseChannel : new ServerHeaderResponseChannel(responseChannel, serverInfo);
+        globHttpRequestHandler = globHttpRequestHandlerFactory.create(request, entityDetails, channel, context);
         if (entityDetails == null || entityDetails.getContentLength() == 0) {
             globHttpRequestHandler.callHandler();
         }
@@ -88,6 +93,28 @@ public class HttpRequestHttpAsyncServerExchangeTree implements AsyncServerExchan
     public void releaseResources() {
         if (globHttpRequestHandler != null) {
             globHttpRequestHandler.releaseResources();
+        }
+    }
+
+    /**
+     * Sets {@code HttpServerRegister.serverInfo} as the {@code Server} header: HttpCore's {@code ResponseServer}
+     * only adds its own when the response has none, so this replaces it. A route that sets {@code Server}
+     * itself ({@code OperationInfo.addHeader}, response headers) keeps its value.
+     */
+    private record ServerHeaderResponseChannel(ResponseChannel delegate, String serverInfo) implements ResponseChannel {
+        public void sendInformation(HttpResponse response, HttpContext context) throws HttpException, IOException {
+            delegate.sendInformation(response, context);
+        }
+
+        public void sendResponse(HttpResponse response, EntityDetails entityDetails, HttpContext context) throws HttpException, IOException {
+            if (!response.containsHeader(HttpHeaders.SERVER)) {
+                response.addHeader(HttpHeaders.SERVER, serverInfo);
+            }
+            delegate.sendResponse(response, entityDetails, context);
+        }
+
+        public void pushPromise(HttpRequest promise, AsyncPushProducer responseProducer, HttpContext context) throws HttpException, IOException {
+            delegate.pushPromise(promise, responseProducer, context);
         }
     }
 }

@@ -49,6 +49,11 @@ public class HttpServerRegister {
     public static final long DEFAULT_MAX_BODY_SIZE = 10L * 1024 * 1024;
     private long maxBodySize = DEFAULT_MAX_BODY_SIZE;
 
+    /**
+     * @param serverInfo a name for this API ({@code "BookServer/1.0"}), sent as the {@code Server} header of every
+     *                   response (unless the route sets one itself), and used in the log lines and in the route
+     *                   descriptions logged at startup ({@link HttpAPIDesc#serverName}).
+     */
     public HttpServerRegister(String serverInfo) {
         this.serverInfo = serverInfo;
     }

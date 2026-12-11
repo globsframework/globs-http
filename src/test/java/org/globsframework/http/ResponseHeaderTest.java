@@ -98,6 +98,41 @@ public class ResponseHeaderTest {
     }
 
     @Test
+    public void serverInfoIsTheServerHeader() throws IOException {
+        httpServerRegister.register("/info", null)
+                .get(null, (body, url, queryParameters) ->
+                        CompletableFuture.completedFuture(Content.TYPE.instantiate()
+                                .set(Content.value, "ok")));
+        httpServerRegister.register("/own", null)
+                .get(null, (body, url, queryParameters) ->
+                        CompletableFuture.completedFuture(Content.TYPE.instantiate()
+                                .set(Content.value, "ok")))
+                .addHeader("Server", "Custom/2.0");
+        start();
+
+        try (CloseableHttpClient client = HttpClients.createDefault()) {
+            client.execute(new HttpGet("http://localhost:" + port + "/info"), response -> {
+                Assert.assertEquals(200, response.getCode());
+                Assert.assertEquals(1, response.getHeaders("Server").length);
+                Assert.assertEquals("TestServer/1.1", response.getFirstHeader("Server").getValue());
+                return null;
+            });
+            // the 403 of an unknown path too
+            client.execute(new HttpGet("http://localhost:" + port + "/unknown"), response -> {
+                Assert.assertEquals(403, response.getCode());
+                Assert.assertEquals("TestServer/1.1", response.getFirstHeader("Server").getValue());
+                return null;
+            });
+            // a route setting its own Server header keeps it
+            client.execute(new HttpGet("http://localhost:" + port + "/own"), response -> {
+                Assert.assertEquals(1, response.getHeaders("Server").length);
+                Assert.assertEquals("Custom/2.0", response.getFirstHeader("Server").getValue());
+                return null;
+            });
+        }
+    }
+
+    @Test
     public void requestHeadersAreMatchedIgnoringCase() throws IOException {
         Ref<Glob> seen = new Ref<>();
         httpServerRegister.register("/header", null)

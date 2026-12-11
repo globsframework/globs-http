@@ -13,6 +13,13 @@ public class RequestDispatcher {
         this.serverInfo = serverInfo;
     }
 
+    /**
+     * The {@code HttpServerRegister.serverInfo}: sent as the {@code Server} header of every response.
+     */
+    public String getServerInfo() {
+        return serverInfo;
+    }
+
 
 //    public void handle(HttpRequest requestObject, AsyncServerRequestHandler.ResponseTrigger responseTrigger, HttpContext context) throws HttpException, IOException {
 //        int i = uri.indexOf("?");

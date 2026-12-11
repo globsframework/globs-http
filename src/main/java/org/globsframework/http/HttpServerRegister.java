@@ -72,10 +72,27 @@ public class HttpServerRegister {
         return this;
     }
 
+    /**
+     * The default body limit, in bytes; see {@link #setMaxBodySize(long)}.
+     */
     public long getMaxBodySize() {
         return maxBodySize;
     }
 
+    /**
+     * Wraps the handlers in an interceptor: authentication, logging, timing, error mapping...
+     * <pre>{@code
+     * register.addRequestDecorator(handler -> (body, path, query, headers) -> {
+     *     long start = System.nanoTime();
+     *     return handler.consume(body, path, query, headers)      // a future: time its completion
+     *             .whenComplete((result, error) -> LOGGER.info("took {} us", (System.nanoTime() - start) / 1000));
+     * });
+     * }</pre>
+     * <b>Call it before registering the routes</b>: a handler is wrapped when {@code get}, {@code post}... is
+     * called, so the routes declared before this call are not intercepted. The binary routes
+     * ({@code getBin}, {@code postBin}) are never intercepted. Several decorators stack; the one added first
+     * is the outermost.
+     */
     public void addRequestDecorator(InterceptBuilder interceptBuilder) {
         if (this.interceptBuilder == InterceptBuilder.NULL) {
             this.interceptBuilder = interceptBuilder;
@@ -123,7 +140,14 @@ public class HttpServerRegister {
     }
 
 
+    /**
+     * Wraps a handler into another one; see {@link #addRequestDecorator(InterceptBuilder)}. Implement the
+     * 4-argument form only (a lambda does): the 3-argument handlers are adapted to it.
+     */
     public interface InterceptBuilder {
+        /**
+         * The identity: no interception.
+         */
         InterceptBuilder NULL = httpTreatment -> httpTreatment;
 
         /** Adapts the handler, then wraps it like any other: this used to only adapt it, so a lambda interceptor
@@ -141,6 +165,10 @@ public class HttpServerRegister {
      */
     public interface OperationInfo {
 
+        /**
+         * Flags the route as handling sensitive data. Nothing in globs-http reads the flag in this version: it
+         * does not mask or omit anything by itself.
+         */
         OperationInfo withSensitiveData(boolean hasSensitiveData);
 
         /**
@@ -160,6 +188,10 @@ public class HttpServerRegister {
          */
         OperationInfo declareTags(String[] tags);
 
+        /**
+         * The description of the operation, in the OpenAPI document and in the route description logged at
+         * startup.
+         */
         OperationInfo comment(String comment);
 
         /**
@@ -178,6 +210,10 @@ public class HttpServerRegister {
         void addHeader(String name, String value);
     }
 
+    /**
+     * The description of one route, logged as JSON for each operation when the server starts (server name, URL,
+     * and the query, body and return types as {@code GSonUtils.encodeGlobType} JSON).
+     */
     public static class HttpAPIDesc {
         public static final GlobType TYPE;
 
@@ -274,6 +310,14 @@ public class HttpServerRegister {
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers GET with a handler that returns {@link HttpOutputData} rather than a Glob: a stream
+         * ({@code HttpOutputData.asStream(data, size, contentType, headers...)} for a file, a CSV, an image), a
+         * Glob or a Glob array. The decorators of {@link #addRequestDecorator} do not apply to it.
+         *
+         * @param queryParameters the type of the query parameters, or null
+         * @param headerType      the type of the request headers, or null
+         */
         public OperationInfo getBin(GlobType queryParameters, GlobType headerType, HttpDataTreatmentWithHeader httpTreatment) {
             DefaultHttpDataOperation operation = new DefaultHttpDataOperation(HttpOp.get, null, queryParameters, httpTreatment);
             operation.withHeader(headerType);
@@ -291,6 +335,10 @@ public class HttpServerRegister {
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers POST, giving the handler the request headers as a Glob of {@code headerType}. See
+         * {@link #post(GlobType, GlobType, HttpTreatment)} and {@link #get(GlobType, GlobType, HttpTreatmentWithHeader)}.
+         */
         public OperationInfo post(GlobType bodyParam, GlobType paramType, GlobType headerType, HttpTreatmentWithHeader httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.post, bodyParam, paramType, interceptBuilder.create(httpTreatment));
             operation.withHeader(headerType);
@@ -298,6 +346,11 @@ public class HttpServerRegister {
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers POST with the raw request body: {@code body.asStream()} gives its {@code InputStream} and size,
+         * whatever its content type (an upload, a file). The handler returns {@link HttpOutputData}, as for
+         * {@link #getBin}. The decorators of {@link #addRequestDecorator} do not apply to it.
+         */
         public OperationInfo postBin(GlobType queryParameters, GlobType headerType, HttpDataTreatmentWithHeader httpTreatment) {
             MutableHttpDataOperation operation = new DefaultHttpDataOperation(HttpOp.post, null, queryParameters, httpTreatment);
             operation.withHeader(headerType);
@@ -305,12 +358,18 @@ public class HttpServerRegister {
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers PUT; the body is handled as for {@link #post(GlobType, GlobType, HttpTreatment)}.
+         */
         public OperationInfo put(GlobType bodyParam, GlobType queryParameters, HttpTreatment httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.put, bodyParam, queryParameters, interceptBuilder.create(httpTreatment));
             operations.add(operation);
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers PUT, giving the handler the request headers as a Glob of {@code headerType}.
+         */
         public OperationInfo put(GlobType bodyParam, GlobType queryParameters, GlobType headerType, HttpTreatmentWithHeader httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.put, bodyParam, queryParameters, interceptBuilder.create(httpTreatment));
             operation.withHeader(headerType);
@@ -318,12 +377,18 @@ public class HttpServerRegister {
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers PATCH; the body is handled as for {@link #post(GlobType, GlobType, HttpTreatment)}.
+         */
         public OperationInfo patch(GlobType bodyParam, GlobType queryParameters, HttpTreatment httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.patch, bodyParam, queryParameters, interceptBuilder.create(httpTreatment));
             operations.add(operation);
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers PATCH, giving the handler the request headers as a Glob of {@code headerType}.
+         */
         public OperationInfo patch(GlobType bodyParam, GlobType queryParameters, GlobType headerType, HttpTreatmentWithHeader httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.patch, bodyParam, queryParameters, interceptBuilder.create(httpTreatment));
             operation.withHeader(headerType);
@@ -331,12 +396,18 @@ public class HttpServerRegister {
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers DELETE. The handler's {@code body} is null. Return {@code null} for a 204.
+         */
         public OperationInfo delete(GlobType queryParameters, HttpTreatment httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.delete, null, queryParameters, interceptBuilder.create(httpTreatment));
             operations.add(operation);
             return new DefaultOperationInfo(operation);
         }
 
+        /**
+         * Answers DELETE, giving the handler the request headers as a Glob of {@code headerType}.
+         */
         public OperationInfo delete(GlobType queryParameters, GlobType headerType, HttpTreatmentWithHeader httpTreatment) {
             DefaultHttpOperation operation = new DefaultHttpOperation(HttpOp.delete, null, queryParameters, interceptBuilder.create(httpTreatment));
             operation.withHeader(headerType);
@@ -352,6 +423,9 @@ public class HttpServerRegister {
             headers.put(name, value);
         }
 
+        /**
+         * Internal: called by {@code GlobHttpApacheBuilder} when the server starts, to freeze the route.
+         */
         public HttpReceiver complete() {
             DefaultHttpReceiver defaultHttpReceiver = new DefaultHttpReceiver(url, pathParameters, operations.toArray(new HttpOperation[0]));
             headers.forEach(defaultHttpReceiver::addHeader);
